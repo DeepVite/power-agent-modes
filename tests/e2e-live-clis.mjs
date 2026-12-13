@@ -29,6 +29,14 @@ function initTempGitRepo(prefix) {
   return dir;
 }
 
+function safeRm(dir) {
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
+  } catch {
+    // Windows background virus scanner / child cwd handle best-effort cleanup
+  }
+}
+
 async function testDualHostPluginMounting() {
   console.log("\n=== [E2E 1/4] Testing Plugin Mounting in Claude Code & Codex CLI ===");
 
@@ -292,9 +300,10 @@ async function testLiveSwarmSharedBoard() {
     assert(mathReply && mathReply.body.includes("math-mod"), `Expected resumed @math-dev memory of math-mod.mjs, got: ${JSON.stringify(resumeWait.newPosts)}`);
 
     const boardJson = await (await fetch(new URL(`/api/swarm?id=${init.swarmId}`, init.webBoardUrl))).json();
+    swarmPost({ swarmId: init.swarmId, cwd: repo, message: "@all SWARM_DONE" });
     console.log(`   PASS [E2E 3/4]: Swarm completed (${boardJson.posts.length} board posts, ${boardJson.edges.length} graph edges, session resume verified).`);
   } finally {
-    fs.rmSync(repo, { recursive: true, force: true });
+    safeRm(repo);
   }
 }
 
@@ -360,12 +369,13 @@ async function testLiveTeamworkBenchmarkGates() {
     assert(fs.existsSync(path.join(projectDir, ".teamwork", "PROGRESS.md")));
     console.log("   PASS [E2E 4/4]: Teamwork passed 2 milestones with rotated Orchestrators + 4 adversarial benchmark gates!");
   } finally {
-    fs.rmSync(projectDir, { recursive: true, force: true });
+    safeRm(projectDir);
   }
 }
 
-await testDualHostPluginMounting();
-await testLiveBoostCrossCli();
-await testLiveSwarmSharedBoard();
-await testLiveTeamworkBenchmarkGates();
-console.log("\nALL 4 LIVE DUAL-CLI END-TO-END SUITES PASSED.");
+const suiteArg = process.argv.find((a) => a.startsWith("--suite="))?.split("=")[1];
+if (!suiteArg || suiteArg === "1") await testDualHostPluginMounting();
+if (!suiteArg || suiteArg === "2") await testLiveBoostCrossCli();
+if (!suiteArg || suiteArg === "3") await testLiveSwarmSharedBoard();
+if (!suiteArg || suiteArg === "4") await testLiveTeamworkBenchmarkGates();
+console.log("\nSELECTED LIVE DUAL-CLI END-TO-END SUITES PASSED.");

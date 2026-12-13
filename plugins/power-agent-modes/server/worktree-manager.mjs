@@ -222,14 +222,15 @@ export async function runVerifyCommand(command, cwd, timeoutMs = 120_000) {
   }
   const startedAt = Date.now();
   const isWin = process.platform === "win32";
-  const shellCmd = isWin ? "cmd.exe" : "/bin/sh";
-  const shellArgs = isWin ? ["/d", "/s", "/c", command] : ["-c", command];
+  const shellCmd = isWin ? process.env.ComSpec || "cmd.exe" : "/bin/sh";
+  const shellArgs = isWin ? ["/d", "/s", "/c", `"${command}"`] : ["-c", command];
 
   return new Promise((resolve) => {
     const child = spawn(shellCmd, shellArgs, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
+      windowsVerbatimArguments: isWin,
     });
     const out = [];
     const err = [];

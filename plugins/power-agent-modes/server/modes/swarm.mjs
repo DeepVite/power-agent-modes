@@ -542,20 +542,28 @@ export function swarmPost({ swarmId, cwd = process.cwd(), dbPath, sender = "coor
   }
   const targetDbPath =
     dbPath || path.join(path.resolve(cwd), ".power-agent-modes", "swarms", swarmId, "board.db");
+  const isDoneSignal =
+    sender.toLowerCase() === "coordinator" && /\bSWARM_DONE\b/i.test(message);
   const db = openSwarmDb(targetDbPath);
   let post;
   try {
     post = insertBoardPost(db, { sender, body: String(message).trim() });
-    if (sender.toLowerCase() === "coordinator" && /\bSWARM_DONE\b/i.test(message)) {
+    if (isDoneSignal) {
       setMeta(db, "status", "completed");
     }
   } finally {
     db.close();
   }
 
+  if (isDoneSignal && swarmId && ACTIVE_SWARMS.has(swarmId)) {
+    ACTIVE_SWARMS.get(swarmId).stopMonitor();
+    ACTIVE_SWARMS.delete(swarmId);
+    return post;
+  }
+
   if (swarmId && ACTIVE_SWARMS.has(swarmId)) {
     ACTIVE_SWARMS.get(swarmId).notifyChange();
-  } else if (swarmId && fs.existsSync(targetDbPath)) {
+  } else if (swarmId && fs.existsSync(targetDbPath) && !isDoneSignal) {
     getOrCreateController(swarmId, cwd).notifyChange();
   }
   return post;

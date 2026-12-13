@@ -29,9 +29,12 @@ export function resolveCliRuntime(driver) {
           const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
           const relBin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.codex;
           if (relBin) {
-            const jsEntry = path.resolve(path.dirname(pkgPath), relBin);
-            if (fs.existsSync(jsEntry)) {
-              const res = { command: process.execPath, prefixArgs: [jsEntry], shell: false };
+            const entry = path.resolve(path.dirname(pkgPath), relBin);
+            if (fs.existsSync(entry)) {
+              const isJs = /\.(?:m|c)?js$/i.test(entry);
+              const res = isJs
+                ? { command: process.execPath, prefixArgs: [entry], shell: false }
+                : { command: entry, prefixArgs: [], shell: false };
               CLI_CACHE.set(driver, res);
               return res;
             }
@@ -49,9 +52,12 @@ export function resolveCliRuntime(driver) {
           const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
           const relBin = typeof pkg.bin === "string" ? pkg.bin : pkg.bin?.claude;
           if (relBin) {
-            const jsEntry = path.resolve(path.dirname(pkgPath), relBin);
-            if (fs.existsSync(jsEntry)) {
-              const res = { command: process.execPath, prefixArgs: [jsEntry], shell: false };
+            const entry = path.resolve(path.dirname(pkgPath), relBin);
+            if (fs.existsSync(entry)) {
+              const isJs = /\.(?:m|c)?js$/i.test(entry);
+              const res = isJs
+                ? { command: process.execPath, prefixArgs: [entry], shell: false }
+                : { command: entry, prefixArgs: [], shell: false };
               CLI_CACHE.set(driver, res);
               return res;
             }
@@ -162,29 +168,69 @@ export function resolveModelForRole({ role = "worker", explicitModel, env = proc
   return undefined;
 }
 
+function isLikelyJsonSchemaEcho(obj) {
+  return Boolean(
+    obj &&
+      typeof obj === "object" &&
+      !Array.isArray(obj) &&
+      obj.type === "object" &&
+      obj.properties &&
+      typeof obj.properties === "object" &&
+      !("verdict" in obj)
+  );
+}
+
 export function extractJsonFromText(text) {
   if (!text || typeof text !== "string") return null;
   const trimmed = text.trim();
   try {
-    return JSON.parse(trimmed);
+    const direct = JSON.parse(trimmed);
+    if (!isLikelyJsonSchemaEcho(direct)) return direct;
   } catch {
-    // Try fenced ```json ... ``` block
+    // Try fenced ```json ... ``` blocks from LAST to FIRST
   }
-  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fenceMatch) {
+  const fenceMatches = [...trimmed.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].reverse();
+  for (const m of fenceMatches) {
     try {
-      return JSON.parse(fenceMatch[1].trim());
+      const candidate = JSON.parse(m[1].trim());
+      if (!isLikelyJsonSchemaEcho(candidate)) return candidate;
     } catch {
-      // fall through
+      // keep scanning earlier fences
     }
   }
-  const firstBrace = trimmed.indexOf("{");
-  const lastBrace = trimmed.lastIndexOf("}");
-  if (firstBrace !== -1 && lastBrace > firstBrace) {
-    try {
-      return JSON.parse(trimmed.slice(firstBrace, lastBrace + 1));
-    } catch {
-      return null;
+
+  // Scan balanced {...} top-level candidates from end of text backwards
+  const closingIndices = [];
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    if (trimmed[i] === "}") closingIndices.push(i);
+  }
+  for (const endIdx of closingIndices.slice(0, 12)) {
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let i = endIdx; i >= 0; i--) {
+      const ch = trimmed[i];
+      if (inStr) {
+        if (ch === '"' && (i === 0 || trimmed[i - 1] !== "\\")) inStr = false;
+        continue;
+      }
+      if (ch === '"') {
+        inStr = true;
+        continue;
+      }
+      if (ch === "}") depth++;
+      else if (ch === "{") {
+        depth--;
+        if (depth === 0) {
+          try {
+            const candidate = JSON.parse(trimmed.slice(i, endIdx + 1));
+            if (!isLikelyJsonSchemaEcho(candidate)) return candidate;
+          } catch {
+            // keep scanning
+          }
+          break;
+        }
+      }
     }
   }
   return null;
@@ -249,8 +295,11 @@ export async function runWorkerTurn(opts) {
 
   let promptPayload = opts.prompt;
   if (opts.jsonSchema) {
+    const requiredKeys = Array.isArray(opts.jsonSchema.required)
+      ? opts.jsonSchema.required.join(", ")
+      : Object.keys(opts.jsonSchema.properties || {}).join(", ");
     promptPayload +=
-      "\n\nIMPORTANT: Return your final answer strictly as valid JSON conforming to this schema (no extra prose outside JSON):\n" +
+      `\n\nIMPORTANT: Return your final answer strictly as a single valid JSON instance object with keys [${requiredKeys}] (do NOT echo the JSON Schema definition itself, and include no prose outside JSON). Schema reference:\n` +
       JSON.stringify(opts.jsonSchema);
   }
 
@@ -371,14 +420,25 @@ export async function runWorkerTurn(opts) {
 
       const timer = setTimeout(() => {
         timedOut = true;
-        child.kill("SIGTERM");
-        setTimeout(() => {
+        if (process.platform === "win32" && child.pid) {
           try {
-            child.kill("SIGKILL");
+            execFileSync("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
+              stdio: "ignore",
+              windowsHide: true,
+            });
           } catch {
-            // already exited
+            child.kill("SIGTERM");
           }
-        }, 2000).unref();
+        } else {
+          child.kill("SIGTERM");
+          setTimeout(() => {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // already exited
+            }
+          }, 2000).unref();
+        }
       }, timeoutMs);
 
       child.stdout.on("data", (chunk) => outChunks.push(chunk));

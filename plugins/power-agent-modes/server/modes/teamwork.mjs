@@ -61,6 +61,24 @@ function writeJsonAtomic(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
+function normalizeGateOutput(turn) {
+  const s = turn.structured;
+  if (s && (s.verdict === "PASS" || s.verdict === "REJECT")) {
+    return {
+      verdict: s.verdict,
+      findings: Array.isArray(s.findings) ? s.findings.map(String) : [],
+      summary: String(s.summary || "").slice(0, 1000),
+    };
+  }
+  const raw = String(turn.text || "");
+  const inferredReject = turn.isError || /\bverdict["'\s:]*REJECT\b/i.test(raw);
+  return {
+    verdict: inferredReject ? "REJECT" : "PASS",
+    findings: [],
+    summary: raw.slice(0, 600),
+  };
+}
+
 function readJsonSafe(filePath, fallback = null) {
   try {
     return JSON.parse(fs.readFileSync(filePath, "utf8"));
@@ -449,11 +467,7 @@ export async function executeTeamworkSentinel({ workspaceDir }) {
         ].join("\n"),
       });
       enforceFileOwnership({ rootDir, preSnapshot: preGateSnap, allowedPatterns: [".teamwork/**"] });
-      const criticRes = criticTurn.structured || {
-        verdict: criticTurn.isError ? "REJECT" : "PASS",
-        findings: [],
-        summary: criticTurn.text.slice(0, 600),
-      };
+      const criticRes = normalizeGateOutput(criticTurn);
       ms.gates.Critic = criticRes;
 
       // 4. Adversarial Gate 2: Challenger (Boundary, Stress & Failure-Path Probe — Source Read-Only!)
@@ -475,11 +489,7 @@ export async function executeTeamworkSentinel({ workspaceDir }) {
       });
       // Revert any accidental disk writes made during Challenger probing
       enforceFileOwnership({ rootDir, preSnapshot: preGateSnap, allowedPatterns: [".teamwork/**"] });
-      const challengerRes = challengerTurn.structured || {
-        verdict: challengerTurn.isError ? "REJECT" : "PASS",
-        findings: [],
-        summary: challengerTurn.text.slice(0, 600),
-      };
+      const challengerRes = normalizeGateOutput(challengerTurn);
       ms.gates.Challenger = challengerRes;
 
       // 5. Adversarial Gate 3: Auditor (Ground-Truth Command Execution + Integrity Mode Enforcement)
@@ -509,11 +519,7 @@ export async function executeTeamworkSentinel({ workspaceDir }) {
       });
       enforceFileOwnership({ rootDir, preSnapshot: preGateSnap, allowedPatterns: [".teamwork/**"] });
 
-      let auditorRes = auditorTurn.structured || {
-        verdict: "PASS",
-        findings: [],
-        summary: auditorTurn.text.slice(0, 600),
-      };
+      let auditorRes = normalizeGateOutput(auditorTurn);
       if ((verifyOut.ran && verifyOut.exitCode !== 0) || integrityHits.length > 0) {
         auditorRes = {
           verdict: "REJECT",
@@ -593,11 +599,7 @@ export async function executeTeamworkSentinel({ workspaceDir }) {
   });
   enforceFileOwnership({ rootDir, preSnapshot: preFinalSnap, allowedPatterns: [".teamwork/**"] });
 
-  let successAudit = successTurn.structured || {
-    verdict: "PASS",
-    findings: [],
-    summary: successTurn.text.slice(0, 1000),
-  };
+  let successAudit = normalizeGateOutput(successTurn);
   if ((finalVerify.ran && finalVerify.exitCode !== 0) || finalIntegrity.length > 0) {
     successAudit = {
       verdict: "REJECT",
