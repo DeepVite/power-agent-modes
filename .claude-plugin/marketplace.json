@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "power-agent-modes",
+  "description": "High-power multi-agent orchestration modes (/boost, /swarm, /teamwork) for Claude Code and Codex.",
+  "version": "0.1.0",
+  "owner": {
+    "name": "DeepVite"
+  },
+  "plugins": [
+    {
+      "name": "power-agent-modes",
+      "source": "./plugins/power-agent-modes",
+      "description": "Multi-agent orchestration modes: /boost adversarial deep-reasoning loops, /swarm SQLite shared-board teams with live Web UI, and /teamwork contract-driven milestone engineering with 4-gate audits.",
+      "author": {
+        "name": "DeepVite"
+      },
+      "category": "development",
+      "keywords": [
+        "multi-agent",
+        "boost",
+        "swarm",
+        "teamwork",
+        "orchestration",
+        "mcp"
+      ]
+    }
+  ]
+}

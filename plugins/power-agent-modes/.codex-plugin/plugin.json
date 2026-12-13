@@ -1,0 +1,51 @@
+{
+  "name": "power-agent-modes",
+  "version": "0.1.0",
+  "description": "Multi-agent orchestration modes (/boost adversarial reasoning, /swarm SQLite live message board, /teamwork contract-driven milestone teams) for Claude Code and Codex.",
+  "author": {
+    "name": "DeepVite",
+    "url": "https://github.com/DeepVite"
+  },
+  "homepage": "https://github.com/DeepVite/power-agent-modes",
+  "repository": "https://github.com/DeepVite/power-agent-modes",
+  "license": "MIT",
+  "keywords": [
+    "multi-agent",
+    "boost",
+    "swarm",
+    "teamwork",
+    "orchestration",
+    "mcp"
+  ],
+  "skills": "./skills/",
+  "mcpServers": {
+    "power-agent-modes": {
+      "command": "node",
+      "args": [
+        "-e",
+        "const fs=require('node:fs'),p=require('node:path'),os=require('node:os');let root=process.env.PAM_PLUGIN_ROOT;if(!root){const cands=[p.resolve('.','server/mcp-server.mjs'),p.resolve('./plugins/power-agent-modes/server/mcp-server.mjs')];for(const c of cands)if(fs.existsSync(c)){root=p.dirname(p.dirname(c));break;}}if(!root){const ch=p.join(process.env.CODEX_HOME||p.join(os.homedir(),'.codex'),'plugins','cache');if(fs.existsSync(ch)){for(const m of fs.readdirSync(ch)){const pd=p.join(ch,m,'power-agent-modes');if(fs.existsSync(pd)){const vs=fs.readdirSync(pd).sort().reverse();for(const v of vs){const s=p.join(pd,v,'server','mcp-server.mjs');if(fs.existsSync(s)){root=p.join(pd,v);break;}}}if(root)break;}}}if(!root)throw new Error('Cannot locate power-agent-modes server/mcp-server.mjs');import('file:///'+p.join(root,'server','mcp-server.mjs').replace(/\\\\/g,'/'));"
+      ]
+    }
+  },
+  "interface": {
+    "displayName": "高能智能体模式 (Power Agent Modes)",
+    "shortDescription": "Bring /boost, /swarm, and /teamwork multi-agent modes to Codex & Claude Code.",
+    "longDescription": "Adds three multi-agent orchestration topologies powered by a zero-dependency Node + SQLite MCP engine: /boost for adversarial challenge-and-fix loops, /swarm for parallel named workers coordinating on a shared message board with a live Web UI, and /teamwork for contract-driven multi-milestone execution with 4-stage read-only audit gates.",
+    "developerName": "DeepVite",
+    "category": "Engineering",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/DeepVite/power-agent-modes",
+    "defaultPrompt": [
+      "/boost Fix the race condition and add stress tests",
+      "/swarm Parallelize across modules with @verifier",
+      "/teamwork Scope a multi-milestone project contract"
+    ],
+    "brandColor": "#4F46E5",
+    "composerIcon": "./assets/icon.png",
+    "logo": "./assets/logo.png"
+  }
+}

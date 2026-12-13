@@ -1,0 +1,20 @@
+{
+  "name": "power-agent-modes",
+  "version": "0.1.0",
+  "description": "Multi-agent orchestration modes (/boost adversarial reasoning, /swarm SQLite live message board, /teamwork contract-driven milestone teams) for Claude Code and Codex.",
+  "author": {
+    "name": "DeepVite",
+    "url": "https://github.com/DeepVite"
+  },
+  "homepage": "https://github.com/DeepVite/power-agent-modes",
+  "repository": "https://github.com/DeepVite/power-agent-modes",
+  "license": "MIT",
+  "keywords": [
+    "multi-agent",
+    "boost",
+    "swarm",
+    "teamwork",
+    "orchestration",
+    "mcp"
+  ]
+}

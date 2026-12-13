@@ -1,0 +1,17 @@
+# Runtime & state directories
+.power-agent-modes/
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets & local overrides
+.env
+.env.*
+*.local.md
+skill-memory.md
+session-memory.md
+
+# Dependencies & OS artifacts
+node_modules/
+.DS_Store
+Thumbs.db

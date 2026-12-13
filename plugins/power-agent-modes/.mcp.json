@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "power-agent-modes": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/mcp-server.mjs"
+      ]
+    }
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "power-agent-modes",
+  "version": "0.1.0",
+  "description": "Multi-agent orchestration modes (/boost, /swarm, /teamwork) with a zero-dependency SQLite MCP engine.",
+  "author": {
+    "name": "DeepVite",
+    "url": "https://github.com/DeepVite"
+  },
+  "license": "MIT",
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json"
+}

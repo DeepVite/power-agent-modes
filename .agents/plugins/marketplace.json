@@ -1,0 +1,20 @@
+{
+  "name": "power-agent-modes",
+  "interface": {
+    "displayName": "Power Agent Modes"
+  },
+  "plugins": [
+    {
+      "name": "power-agent-modes",
+      "source": {
+        "source": "local",
+        "path": "./plugins/power-agent-modes"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Engineering"
+    }
+  ]
+}
