@@ -8,6 +8,7 @@
 *.local.md
 skill-memory.md
 session-memory.md
+_announcement.md
 
 # Dependencies & OS artifacts
 node_modules/
