@@ -1,0 +1,16 @@
+{
+  "description": "Lightweight non-blocking Stop check that reminds the Swarm Coordinator if background swarm workers are still actively executing.",
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/stop-guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

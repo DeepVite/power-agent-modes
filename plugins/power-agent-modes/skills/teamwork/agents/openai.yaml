@@ -1,0 +1,5 @@
+interface:
+  display_name: "Teamwork (里程碑工程部)"
+  short_description: "Two-phase scoping contract + per-milestone orchestrator rotation + 4 audit gates"
+  brand_color: "#2563EB"
+  default_prompt: "/teamwork Scope a multi-milestone architecture migration with benchmark verification."

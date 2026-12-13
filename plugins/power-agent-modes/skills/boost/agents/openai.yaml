@@ -1,0 +1,5 @@
+interface:
+  display_name: "Boost (红蓝深挖)"
+  short_description: "Multi-agent adversarial challenge-and-fix loop for hard bugs and algorithms"
+  brand_color: "#4F46E5"
+  default_prompt: "/boost Reproduce and fix the race condition, and verify with stress tests."
