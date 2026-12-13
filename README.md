@@ -2,10 +2,9 @@
 
 [English](./README.en.md) | **简体中文**
 
-> 把 Google Antigravity 支持的 **`/swarm`**、**`/boost`**、**`/teamwork`** 三个多智能体协作模式封装为了通用 **Agent Plugin**，让 **Claude Code**、**Codex**、**ZCode** 等支持 Agent Plugin 的 Coding Harness 都可以安装并调用。
+> 把 Google Antigravity 支持的 **`/swarm`**（蜂群并行协作：多模块拆活与方案发散）、**`/boost`**（红蓝对抗攻克顽固难点）、**`/teamwork`**（签合同长程外包模式）三个多智能体协作模式封装为了通用 **Agent Plugin**，让 **Claude Code**、**Codex**、**ZCode** 等支持 Agent Plugin 的 Harness 都能一键安装调用。
 >
-> **单包双模自适应 · 彻底零数据库（无需 SQLite）· 零 `npm install` 依赖**：
-> 底层统一采用**人类直读 Markdown 帖子（`posts/0001-xxx.md`）+ Excel 双击直开零乱码的 CSV 汇总账本（`board-summary.csv` / `progress-summary.csv`）**。电脑无 Node.js 时自动走 **Lite 零依赖模式**；装有 **Node `18+`** 时自动解锁 **Pro 引擎加速模式**（实时网页看板、原记忆续聊、跨工具混编与字节级越界回滚）。
+> **双模式**：零外部依赖即可跑 **Lite 模式**；装有 **Node.js** 则自动解锁 **Pro 模式**（实时网页看板、休眠零消耗唤醒续聊、跨工具异构混编）。
 
 ---
 

@@ -2,10 +2,9 @@
 
 **English** | [简体中文](./README.md)
 
-> Packages Google Antigravity's **`/swarm`**, **`/boost`**, and **`/teamwork`** multi-agent orchestration modes into a universal **Agent Plugin**, allowing **Claude Code**, **Codex**, **ZCode**, and other Agent-Plugin-compatible coding harnesses to install and invoke them natively.
+> Packages Google Antigravity's **`/swarm`** (parallel swarm collaboration: multi-module decomposition & idea exploration), **`/boost`** (red-vs-blue adversarial loops for stubborn problems), and **`/teamwork`** (contract-driven long-horizon outsourcing) multi-agent modes into a universal **Agent Plugin**, ready for one-command installation across **Claude Code**, **Codex**, **ZCode**, and other Agent-Plugin-compatible harnesses.
 >
-> **Single-Package Adaptive Dual-Mode · 100% SQLite-Free · Zero `npm install` Dependencies**:
-> Backed entirely by human-readable Markdown posts (`posts/0001-xxx.md`), per-worker atomic JSON cards (`members/*.json`), and Excel-ready UTF-8 BOM CSV summary ledgers (`board-summary.csv` / `progress-summary.csv`). Runs anywhere in **Zero-Dependency Lite Mode** (no Node.js needed), and automatically unlocks the **Node 18+ Pro MCP Engine** (live Web UI, 0-token idle wakeup, `--resume` session continuity, cross-CLI adversarial checks, and SHA-256 file rollback) whenever Node `>= 18` is available.
+> **Dual Mode**: Run **Lite Mode** with zero external dependencies, or install **Node.js** (`18+`) to automatically unlock **Pro Mode** (live Web Dashboard, 0-token idle wakeup with preserved session continuity, and cross-CLI heterogeneous orchestration).
 
 ---
 
