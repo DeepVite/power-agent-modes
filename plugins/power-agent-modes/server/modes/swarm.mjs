@@ -2,9 +2,22 @@ import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { ensureBoardWebServer } from "../board-ui.mjs";
+import {
+  appendBoardPost,
+  ensureSwarmDirectories,
+  extractMentionsFromText,
+  listMembers,
+  listPosts,
+  readMember,
+  readSwarmMeta,
+  readSwarmStoreSnapshot,
+  syncBoardSummaryCsv,
+  updateMember,
+  writeMember,
+  writeSwarmMeta,
+} from "../file-store.mjs";
 import {
   detectHostDriver,
   pickVerifierDriver,
@@ -22,148 +35,34 @@ const MCP_SERVER_PATH = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 /** Active in-memory dispatchers keyed by swarmId */
 const ACTIVE_SWARMS = new Map();
 
-export function openSwarmDb(dbPath) {
-  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
-  const db = new DatabaseSync(dbPath);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
-    CREATE TABLE IF NOT EXISTS swarm_meta (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS members (
-      name TEXT PRIMARY KEY,
-      role TEXT NOT NULL,
-      driver TEXT NOT NULL,
-      model TEXT,
-      access_mode TEXT NOT NULL DEFAULT 'write',
-      brief TEXT NOT NULL DEFAULT '',
-      session_id TEXT,
-      workspace_mode TEXT NOT NULL DEFAULT 'inherit',
-      worktree_path TEXT,
-      branch_name TEXT,
-      state TEXT NOT NULL DEFAULT 'waiting',
-      last_read_post_id INTEGER NOT NULL DEFAULT 0,
-      turn_count INTEGER NOT NULL DEFAULT 0,
-      last_error TEXT,
-      updated_at INTEGER NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS posts (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      sender TEXT NOT NULL,
-      body TEXT NOT NULL,
-      mentions_json TEXT NOT NULL,
-      created_at INTEGER NOT NULL
-    );
-  `);
-  return db;
+export { extractMentionsFromText as extractMentions, appendBoardPost, readSwarmStoreSnapshot };
+
+function getUnreadMentionsForMember(posts, member) {
+  return posts.filter(
+    (p) => p.id > Number(member.last_read_post_id || 0) && (p.mentions || []).includes(member.name)
+  );
 }
 
-function getMetaMap(db) {
-  const rows = db.prepare("SELECT key, value FROM swarm_meta").all();
-  const out = {};
-  for (const r of rows) out[r.key] = r.value;
-  return out;
-}
+function countPendingWork(storeDir) {
+  const members = listMembers(storeDir).filter((m) => m.name !== "coordinator" && m.state !== "killed");
+  const activeNames = listMembers(storeDir)
+    .filter((m) => m.state !== "killed")
+    .map((m) => m.name);
+  const posts = listPosts(storeDir, activeNames);
 
-function setMeta(db, key, value) {
-  db.prepare(
-    "INSERT INTO swarm_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-  ).run(key, String(value));
-}
-
-export function extractMentions(body, memberNames) {
-  const known = new Set(memberNames.map((n) => n.toLowerCase()));
-  const found = new Set();
-  const regex = /(?:^|[^a-zA-Z0-9._-])@([a-z0-9][a-z0-9_-]{0,31})/gi;
-  let match;
-  while ((match = regex.exec(body)) !== null) {
-    const tag = match[1].toLowerCase();
-    if (tag === "all") {
-      for (const m of known) found.add(m);
-    } else if (known.has(tag)) {
-      found.add(tag);
-    }
-  }
-  return [...found];
-}
-
-export function insertBoardPost(db, { sender, body, defaultMentionIfNone = null }) {
-  const members = db.prepare("SELECT name FROM members WHERE state != 'killed'").all().map((r) => r.name);
-  let mentions = extractMentions(body, members).filter((m) => m !== sender.toLowerCase());
-  if (mentions.length === 0 && defaultMentionIfNone && members.includes(defaultMentionIfNone)) {
-    mentions = [defaultMentionIfNone];
-  }
-  const now = Date.now();
-  const info = db
-    .prepare("INSERT INTO posts (sender, body, mentions_json, created_at) VALUES (?, ?, ?, ?)")
-    .run(sender.toLowerCase(), body, JSON.stringify(mentions), now);
-  return {
-    id: Number(info.lastInsertRowid),
-    sender: sender.toLowerCase(),
-    body,
-    mentions,
-    createdAt: now,
-  };
-}
-
-export function readSwarmSnapshot(dbPath) {
-  const db = openSwarmDb(dbPath);
-  try {
-    const meta = getMetaMap(db);
-    const members = db.prepare("SELECT * FROM members ORDER BY rowid ASC").all();
-    const posts = db
-      .prepare("SELECT id, sender, body, mentions_json, created_at FROM posts ORDER BY id ASC")
-      .all()
-      .map((p) => ({
-        id: p.id,
-        sender: p.sender,
-        body: p.body,
-        mentions: JSON.parse(p.mentions_json || "[]"),
-        createdAt: p.created_at,
-      }));
-    return { meta, members, posts };
-  } finally {
-    db.close();
-  }
-}
-
-function hasUnreadMentionsForMember(db, member) {
-  const rows = db
-    .prepare("SELECT id, sender, body, mentions_json, created_at FROM posts WHERE id > ? ORDER BY id ASC")
-    .all(member.last_read_post_id);
-  const unread = [];
-  for (const r of rows) {
-    const mentions = JSON.parse(r.mentions_json || "[]");
-    if (mentions.includes(member.name)) {
-      unread.push({
-        id: r.id,
-        sender: r.sender,
-        body: r.body,
-        mentions,
-        createdAt: r.created_at,
-      });
-    }
-  }
-  return unread;
-}
-
-function countPendingWork(db) {
-  const members = db.prepare("SELECT * FROM members WHERE name != 'coordinator' AND state != 'killed'").all();
   let working = 0;
   let queued = 0;
   for (const m of members) {
     if (m.state === "working") working++;
-    else if (m.state === "waiting" && hasUnreadMentionsForMember(db, m).length > 0) queued++;
+    else if (m.state === "waiting" && getUnreadMentionsForMember(posts, m).length > 0) queued++;
   }
-  return { working, queued };
+  return { working, queued, posts };
 }
 
 class SwarmController {
-  constructor({ swarmId, dbPath, cwd, maxTurnsPerMember = 8 }) {
+  constructor({ swarmId, storeDir, cwd, maxTurnsPerMember = 8 }) {
     this.swarmId = swarmId;
-    this.dbPath = dbPath;
+    this.storeDir = storeDir;
     this.cwd = cwd;
     this.maxTurnsPerMember = maxTurnsPerMember;
     this.bus = new EventEmitter();
@@ -185,33 +84,26 @@ class SwarmController {
   }
 
   checkStall() {
-    if (!fs.existsSync(this.dbPath)) {
+    if (!fs.existsSync(path.join(this.storeDir, "meta.json"))) {
       this.stopMonitor();
       return;
     }
-    const db = openSwarmDb(this.dbPath);
-    try {
-      const meta = getMetaMap(db);
-      if (meta.status === "completed") {
-        this.stopMonitor();
-        return;
-      }
-      const { working, queued } = countPendingWork(db);
-      if (working > 0 || queued > 0) return;
+    const meta = readSwarmMeta(this.storeDir);
+    if (meta.status === "completed") {
+      this.stopMonitor();
+      return;
+    }
+    const { working, queued, posts } = countPendingWork(this.storeDir);
+    if (working > 0 || queued > 0 || posts.length === 0) return;
 
-      const lastPost = db.prepare("SELECT * FROM posts ORDER BY id DESC LIMIT 1").get();
-      if (!lastPost) return;
-      const idleMs = Date.now() - lastPost.created_at;
-      const mentions = JSON.parse(lastPost.mentions_json || "[]");
-      if (idleMs >= 25_000 && !mentions.includes("coordinator") && lastPost.sender !== "monitor") {
-        insertBoardPost(db, {
-          sender: "monitor",
-          body: `@coordinator All swarm workers are currently idle ('waiting') and the last post (#${lastPost.id} by @${lastPost.sender}) did not mention @coordinator. Review the board and steer or close out.`,
-        });
-        this.bus.emit("change");
-      }
-    } finally {
-      db.close();
+    const lastPost = posts[posts.length - 1];
+    const idleMs = Date.now() - lastPost.createdAt;
+    if (idleMs >= 25_000 && !(lastPost.mentions || []).includes("coordinator") && lastPost.sender !== "monitor") {
+      appendBoardPost(this.storeDir, {
+        sender: "monitor",
+        body: `@coordinator All swarm workers are currently idle ('waiting') and the last post (#${lastPost.id} by @${lastPost.sender}) did not mention @coordinator. Review the board and steer or close out.`,
+      });
+      this.bus.emit("change");
     }
   }
 
@@ -220,37 +112,32 @@ class SwarmController {
     this.pumping = true;
     try {
       const toLaunch = [];
-      const db = openSwarmDb(this.dbPath);
-      try {
-        const waitingMembers = db
-          .prepare("SELECT * FROM members WHERE name != 'coordinator' AND state = 'waiting'")
-          .all();
+      const members = listMembers(this.storeDir);
+      const activeNames = members.filter((m) => m.state !== "killed").map((m) => m.name);
+      const posts = listPosts(this.storeDir, activeNames);
+      const waitingMembers = members.filter((m) => m.name !== "coordinator" && m.state === "waiting");
 
-        for (const m of waitingMembers) {
-          const unread = hasUnreadMentionsForMember(db, m);
-          if (unread.length === 0) continue;
+      for (const m of waitingMembers) {
+        const unread = getUnreadMentionsForMember(posts, m);
+        if (unread.length === 0) continue;
 
-          const latestId = unread[unread.length - 1].id;
-          if (m.turn_count >= this.maxTurnsPerMember) {
-            db.prepare("UPDATE members SET last_read_post_id = ?, updated_at = ? WHERE name = ?").run(
-              latestId,
-              Date.now(),
-              m.name
-            );
-            insertBoardPost(db, {
-              sender: "monitor",
-              body: `@coordinator Worker @${m.name} reached max automatic wakeup limit (${this.maxTurnsPerMember} turns). Inspect and steer manually if more turns are needed.`,
-            });
-            continue;
-          }
-
-          db.prepare(
-            "UPDATE members SET state = 'working', last_read_post_id = ?, turn_count = turn_count + 1, updated_at = ? WHERE name = ?"
-          ).run(latestId, Date.now(), m.name);
-          toLaunch.push({ member: { ...m, last_read_post_id: latestId }, unread });
+        const latestId = unread[unread.length - 1].id;
+        if (m.turn_count >= this.maxTurnsPerMember) {
+          updateMember(this.storeDir, m.name, () => ({ last_read_post_id: latestId }));
+          appendBoardPost(this.storeDir, {
+            sender: "monitor",
+            body: `@coordinator Worker @${m.name} reached max automatic wakeup limit (${this.maxTurnsPerMember} turns). Inspect and steer manually if more turns are needed.`,
+          });
+          continue;
         }
-      } finally {
-        db.close();
+
+        const updated = updateMember(this.storeDir, m.name, (prev) => ({
+          state: "working",
+          last_read_post_id: latestId,
+          turn_count: (prev.turn_count || 0) + 1,
+        }));
+        syncBoardSummaryCsv(this.storeDir);
+        toLaunch.push({ member: updated, unread });
       }
 
       if (toLaunch.length > 0) {
@@ -265,25 +152,17 @@ class SwarmController {
   }
 
   async executeMemberTurn(member, unreadPosts) {
-    const dbBefore = openSwarmDb(this.dbPath);
-    let preMaxPostId = 0;
-    let rosterSummary = "";
-    try {
-      preMaxPostId = dbBefore.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM posts").get().m;
-      const peers = dbBefore
-        .prepare("SELECT name, role, state FROM members WHERE state != 'killed'")
-        .all();
-      rosterSummary = peers.map((p) => `@${p.name} (${p.role})`).join(", ");
-    } finally {
-      dbBefore.close();
-    }
+    const prePosts = listPosts(this.storeDir);
+    const preMaxPostId = prePosts.length > 0 ? prePosts[prePosts.length - 1].id : 0;
+    const peers = listMembers(this.storeDir).filter((m) => m.state !== "killed");
+    const rosterSummary = peers.map((p) => `@${p.name} (${p.role})`).join(", ");
 
     const workDir = member.worktree_path || this.cwd;
     const formattedPosts = unreadPosts
-      .map((p) => `[Post #${p.id} from @${p.sender}]:\n${p.body}`)
+      .map((p) => `[Post #${p.id} from @${p.sender} · ${p.markdownFile}]:\n${p.body}`)
       .join("\n\n---\n\n");
 
-    const cliPostHint = `node "${MCP_SERVER_PATH}" --cli swarm-post --db "${this.dbPath}" --sender "${member.name}" --message "<your post with @mentions>"`;
+    const cliPostHint = `node "${MCP_SERVER_PATH}" --cli swarm-post --store "${this.storeDir}" --sender "${member.name}" --message "<your post with @mentions>"`;
 
     const prompt = member.session_id
       ? [
@@ -313,8 +192,8 @@ class SwarmController {
           "1. Stay strictly within the files/scope assigned in your brief. Do NOT edit files owned by other workers.",
           "2. When finished (or blocked), write a clear board update addressing the appropriate peer with `@mention` (for example `@verifier` when ready for review/tests, or `@coordinator` if there is no verifier or you are reporting final verification).",
           member.access_mode !== "read-only"
-            ? `3. Your final message is automatically posted to the shared board as @${member.name} (or you may post mid-turn via \`${cliPostHint}\`).`
-            : `3. Your final message is automatically posted to the shared board as @${member.name}.`,
+            ? `3. Your final message is automatically saved to \`posts/\` and \`board-summary.csv\` as @${member.name} (or you may post mid-turn via \`${cliPostHint}\`).`
+            : `3. Your final message is automatically saved to \`posts/\` and \`board-summary.csv\` as @${member.name}.`,
         ].join("\n");
 
     const turnRes = await runWorkerTurn({
@@ -328,76 +207,63 @@ class SwarmController {
       timeoutMs: 300_000,
     });
 
-    const dbAfter = openSwarmDb(this.dbPath);
-    try {
-      // Check if worker already posted via --cli during this turn
-      const selfPosted = dbAfter
-        .prepare("SELECT COUNT(*) AS c FROM posts WHERE id > ? AND sender = ?")
-        .get(preMaxPostId, member.name).c;
+    const postTurnPosts = listPosts(this.storeDir);
+    const selfPosted = postTurnPosts.some((p) => p.id > preMaxPostId && p.sender === member.name);
 
-      if (selfPosted === 0) {
-        const hasVerifier = Boolean(
-          dbAfter
-            .prepare("SELECT 1 FROM members WHERE name = 'verifier' AND state != 'killed'")
-            .get()
-        );
-        const defaultTarget =
-          member.name !== "verifier" && hasVerifier && !turnRes.isError ? "verifier" : "coordinator";
-        const bodyText = turnRes.text?.trim()
-          ? turnRes.text.trim()
-          : turnRes.isError
-            ? `@coordinator Worker @${member.name} encountered an execution error (exit ${turnRes.exitCode}): ${turnRes.stderr.slice(0, 500)}`
-            : `@${defaultTarget} Completed turn with no text output.`;
-        insertBoardPost(dbAfter, {
-          sender: member.name,
-          body: bodyText,
-          defaultMentionIfNone: defaultTarget,
-        });
-      }
+    if (!selfPosted) {
+      const hasVerifier = listMembers(this.storeDir).some(
+        (m) => m.name === "verifier" && m.state !== "killed"
+      );
+      const defaultTarget =
+        member.name !== "verifier" && hasVerifier && !turnRes.isError ? "verifier" : "coordinator";
+      const bodyText = turnRes.text?.trim()
+        ? turnRes.text.trim()
+        : turnRes.isError
+          ? `@coordinator Worker @${member.name} encountered an execution error (exit ${turnRes.exitCode}): ${turnRes.stderr.slice(0, 500)}`
+          : `@${defaultTarget} Completed turn with no text output.`;
+      appendBoardPost(this.storeDir, {
+        sender: member.name,
+        body: bodyText,
+        defaultMentionIfNone: defaultTarget,
+      });
+    }
 
-      // Advance member's own cursor past its own post ONLY if no new peer mention arrived meanwhile
-      const currentMember = dbAfter.prepare("SELECT * FROM members WHERE name = ?").get(member.name);
+    const latestPosts = listPosts(this.storeDir);
+    const currentMember = readMember(this.storeDir, member.name);
+    if (currentMember) {
       let nextCursor = currentMember.last_read_post_id;
-      const newerPosts = dbAfter
-        .prepare("SELECT id, sender, mentions_json FROM posts WHERE id > ? ORDER BY id ASC")
-        .all(nextCursor);
-      for (const p of newerPosts) {
-        const mentions = JSON.parse(p.mentions_json || "[]");
-        if (p.sender === member.name || !mentions.includes(member.name)) {
+      for (const p of latestPosts) {
+        if (p.id <= nextCursor) continue;
+        if (p.sender === member.name || !(p.mentions || []).includes(member.name)) {
           nextCursor = p.id;
         } else {
           break;
         }
       }
-
-      const nextState = currentMember.state === "killed" ? "killed" : "waiting";
-      dbAfter
-        .prepare(
-          "UPDATE members SET session_id = COALESCE(?, session_id), state = ?, last_read_post_id = ?, last_error = ?, updated_at = ? WHERE name = ?"
-        )
-        .run(
-          turnRes.sessionId || null,
-          nextState,
-          nextCursor,
-          turnRes.isError ? turnRes.stderr.slice(0, 500) : null,
-          Date.now(),
-          member.name
-        );
-    } finally {
-      dbAfter.close();
+      updateMember(this.storeDir, member.name, (prev) => ({
+        session_id: turnRes.sessionId || prev.session_id,
+        state: prev.state === "killed" ? "killed" : "waiting",
+        last_read_post_id: nextCursor,
+        last_error: turnRes.isError ? turnRes.stderr.slice(0, 500) : null,
+      }));
+      syncBoardSummaryCsv(this.storeDir);
     }
 
     this.notifyChange();
   }
 }
 
+function resolveSwarmStoreDir(swarmId, cwd) {
+  return path.join(path.resolve(cwd), ".power-agent-modes", "swarms", swarmId);
+}
+
 function getOrCreateController(swarmId, cwd) {
-  const dbPath = path.join(path.resolve(cwd), ".power-agent-modes", "swarms", swarmId, "board.db");
-  if (!fs.existsSync(dbPath)) {
-    throw new Error(`Swarm '${swarmId}' not found at ${dbPath}`);
+  const storeDir = resolveSwarmStoreDir(swarmId, cwd);
+  if (!fs.existsSync(path.join(storeDir, "meta.json"))) {
+    throw new Error(`Swarm '${swarmId}' not found at ${storeDir}`);
   }
   if (!ACTIVE_SWARMS.has(swarmId)) {
-    ACTIVE_SWARMS.set(swarmId, new SwarmController({ swarmId, dbPath, cwd: path.resolve(cwd) }));
+    ACTIVE_SWARMS.set(swarmId, new SwarmController({ swarmId, storeDir, cwd: path.resolve(cwd) }));
   }
   return ACTIVE_SWARMS.get(swarmId);
 }
@@ -405,40 +271,48 @@ function getOrCreateController(swarmId, cwd) {
 export async function swarmInit({ title = "Untitled Swarm", cwd = process.cwd(), startWebBoard = true }) {
   const rootDir = path.resolve(cwd);
   const swarmId = `swarm-${Date.now().toString(36)}-${crypto.randomBytes(2).toString("hex")}`;
-  const dbPath = path.join(rootDir, ".power-agent-modes", "swarms", swarmId, "board.db");
+  const storeDir = resolveSwarmStoreDir(swarmId, rootDir);
   const hostDriver = detectHostDriver();
 
-  const db = openSwarmDb(dbPath);
+  ensureSwarmDirectories(storeDir);
+  writeSwarmMeta(storeDir, {
+    id: swarmId,
+    title,
+    cwd: rootDir,
+    status: "active",
+    web_url: null,
+    created_at: Date.now(),
+  });
+
+  writeMember(storeDir, {
+    name: "coordinator",
+    role: "coordinator",
+    driver: hostDriver,
+    model: "host",
+    access_mode: "read-only",
+    brief: "Swarm Coordinator (main session)",
+    state: "waiting",
+    created_order: 0,
+  });
+  syncBoardSummaryCsv(storeDir);
+
   let webBoardUrl = null;
-  try {
-    setMeta(db, "id", swarmId);
-    setMeta(db, "title", title);
-    setMeta(db, "cwd", rootDir);
-    setMeta(db, "status", "active");
-    setMeta(db, "created_at", String(Date.now()));
-
-    db.prepare(
-      `INSERT INTO members (name, role, driver, model, access_mode, brief, state, updated_at)
-       VALUES ('coordinator', 'coordinator', ?, 'host', 'read-only', 'Swarm Coordinator (main session)', 'waiting', ?)`
-    ).run(hostDriver, Date.now());
-
-    if (startWebBoard) {
-      webBoardUrl = await ensureBoardWebServer({ swarmId, dbPath });
-      setMeta(db, "web_url", webBoardUrl);
-    }
-  } finally {
-    db.close();
+  if (startWebBoard) {
+    webBoardUrl = await ensureBoardWebServer({ swarmId, storeDir });
+    writeSwarmMeta(storeDir, { web_url: webBoardUrl });
   }
 
   getOrCreateController(swarmId, rootDir);
   return {
     swarmId,
     title,
-    dbPath,
+    storeDir,
+    postsDir: path.join(storeDir, "posts"),
+    csvPath: path.join(storeDir, "board-summary.csv"),
     webBoardUrl,
     message: webBoardUrl
-      ? `Swarm '${title}' initialized. Live Web Board: ${webBoardUrl}`
-      : `Swarm '${title}' initialized.`,
+      ? `Swarm '${title}' initialized (plain-file + CSV ledger). Live Web Board: ${webBoardUrl}`
+      : `Swarm '${title}' initialized at ${storeDir}.`,
   };
 }
 
@@ -475,7 +349,8 @@ export async function swarmAddMember({
   const resolvedModel =
     resolveModelForRole({ role: isVerifierRole ? "verifier" : role, explicitModel: model }) || "";
   const resolvedAccess =
-    accessMode || (role === "investigator" || role === "explorer" ? "read-only" : isVerifierRole ? "verify" : "write");
+    accessMode ||
+    (role === "investigator" || role === "explorer" ? "read-only" : isVerifierRole ? "verify" : "write");
 
   let worktreePath = null;
   let branchName = null;
@@ -489,38 +364,30 @@ export async function swarmAddMember({
     branchName = wt.branchName;
   }
 
-  const db = openSwarmDb(ctrl.dbPath);
-  let post;
-  try {
-    const maxId = db.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM posts").get().m;
-    db.prepare(
-      `INSERT INTO members (
-         name, role, driver, model, access_mode, brief, workspace_mode, worktree_path, branch_name, state, last_read_post_id, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', ?, ?)
-       ON CONFLICT(name) DO UPDATE SET
-         role = excluded.role, driver = excluded.driver, model = excluded.model,
-         access_mode = excluded.access_mode, brief = excluded.brief, state = 'waiting', updated_at = excluded.updated_at`
-    ).run(
-      cleanName,
-      role,
-      resolvedDriver,
-      resolvedModel || null,
-      resolvedAccess,
-      String(brief).trim(),
-      workspace,
-      worktreePath,
-      branchName,
-      maxId,
-      Date.now()
-    );
+  const existingPosts = listPosts(ctrl.storeDir);
+  const maxId = existingPosts.length > 0 ? existingPosts[existingPosts.length - 1].id : 0;
+  const prev = readMember(ctrl.storeDir, cleanName);
 
-    post = insertBoardPost(db, {
-      sender: "coordinator",
-      body: `@${cleanName} [Assignment Brief · role=${role} · driver=${resolvedDriver}${resolvedModel ? ` · model=${resolvedModel}` : ""}]\n${String(brief).trim()}`,
-    });
-  } finally {
-    db.close();
-  }
+  writeMember(ctrl.storeDir, {
+    ...prev,
+    name: cleanName,
+    role,
+    driver: resolvedDriver,
+    model: resolvedModel || null,
+    access_mode: resolvedAccess,
+    brief: String(brief).trim(),
+    workspace_mode: workspace,
+    worktree_path: worktreePath,
+    branch_name: branchName,
+    state: "waiting",
+    last_read_post_id: maxId,
+    created_order: prev?.created_order ?? Date.now(),
+  });
+
+  const post = appendBoardPost(ctrl.storeDir, {
+    sender: "coordinator",
+    body: `@${cleanName} [Assignment Brief · role=${role} · driver=${resolvedDriver}${resolvedModel ? ` · model=${resolvedModel}` : ""}]\n${String(brief).trim()}`,
+  });
 
   ctrl.notifyChange();
   return {
@@ -533,26 +400,23 @@ export async function swarmAddMember({
     workspace,
     worktreePath,
     briefPostId: post.id,
+    markdownFile: post.markdownFile,
   };
 }
 
-export function swarmPost({ swarmId, cwd = process.cwd(), dbPath, sender = "coordinator", message }) {
+export function swarmPost({ swarmId, cwd = process.cwd(), storeDir, sender = "coordinator", message }) {
   if (!message || !String(message).trim()) {
     throw new Error("`message` cannot be empty.");
   }
-  const targetDbPath =
-    dbPath || path.join(path.resolve(cwd), ".power-agent-modes", "swarms", swarmId, "board.db");
-  const isDoneSignal =
-    sender.toLowerCase() === "coordinator" && /\bSWARM_DONE\b/i.test(message);
-  const db = openSwarmDb(targetDbPath);
-  let post;
-  try {
-    post = insertBoardPost(db, { sender, body: String(message).trim() });
-    if (isDoneSignal) {
-      setMeta(db, "status", "completed");
-    }
-  } finally {
-    db.close();
+  const targetStoreDir = storeDir || resolveSwarmStoreDir(swarmId, cwd);
+  const isDoneSignal = sender.toLowerCase() === "coordinator" && /\bSWARM_DONE\b/i.test(message);
+
+  const post = appendBoardPost(targetStoreDir, {
+    sender,
+    body: String(message).trim(),
+  });
+  if (isDoneSignal) {
+    writeSwarmMeta(targetStoreDir, { status: "completed" });
   }
 
   if (isDoneSignal && swarmId && ACTIVE_SWARMS.has(swarmId)) {
@@ -563,50 +427,40 @@ export function swarmPost({ swarmId, cwd = process.cwd(), dbPath, sender = "coor
 
   if (swarmId && ACTIVE_SWARMS.has(swarmId)) {
     ACTIVE_SWARMS.get(swarmId).notifyChange();
-  } else if (swarmId && fs.existsSync(targetDbPath) && !isDoneSignal) {
+  } else if (swarmId && fs.existsSync(path.join(targetStoreDir, "meta.json")) && !isDoneSignal) {
     getOrCreateController(swarmId, cwd).notifyChange();
   }
   return post;
 }
 
-export async function swarmWait({ swarmId, cwd = process.cwd(), sincePostId = 0, timeoutSec = 180 }) {
+export async function swarmWait({
+  swarmId,
+  cwd = process.cwd(),
+  sincePostId = 0,
+  timeoutSec = 180,
+  waitForIdle = false,
+}) {
   const ctrl = getOrCreateController(swarmId, cwd);
   await ctrl.pump();
 
   const deadline = Date.now() + Math.max(5, Math.min(600, Number(timeoutSec))) * 1000;
 
   const checkReady = () => {
-    const db = openSwarmDb(ctrl.dbPath);
-    try {
-      const coord = db.prepare("SELECT last_read_post_id FROM members WHERE name = 'coordinator'").get();
-      const baseline = Math.max(Number(sincePostId || 0), coord?.last_read_post_id || 0);
-      const newPosts = db
-        .prepare("SELECT id, sender, body, mentions_json, created_at FROM posts WHERE id > ? ORDER BY id ASC")
-        .all(baseline)
-        .map((p) => ({
-          id: p.id,
-          sender: p.sender,
-          body: p.body,
-          mentions: JSON.parse(p.mentions_json || "[]"),
-          createdAt: p.created_at,
-        }));
+    const coord = readMember(ctrl.storeDir, "coordinator");
+    const baseline = Math.max(Number(sincePostId || 0), coord?.last_read_post_id || 0);
+    const { working, queued, posts } = countPendingWork(ctrl.storeDir);
+    const newPosts = posts.filter((p) => p.id > baseline);
+    const mentionsCoord = newPosts.some((p) => (p.mentions || []).includes("coordinator"));
+    const allIdle = working === 0 && queued === 0;
 
-      const mentionsCoord = newPosts.some((p) => p.mentions.includes("coordinator"));
-      const { working, queued } = countPendingWork(db);
-      const allIdle = working === 0 && queued === 0;
-
-      if (mentionsCoord || allIdle) {
-        const latestId = db.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM posts").get().m;
-        db.prepare("UPDATE members SET last_read_post_id = ?, updated_at = ? WHERE name = 'coordinator'").run(
-          latestId,
-          Date.now()
-        );
-        return { ready: true, reason: mentionsCoord ? "coordinator_mentioned" : "all_workers_idle", latestId };
+    if ((!waitForIdle && mentionsCoord) || allIdle) {
+      const latestId = posts.length > 0 ? posts[posts.length - 1].id : 0;
+      if (coord) {
+        updateMember(ctrl.storeDir, "coordinator", () => ({ last_read_post_id: latestId }));
       }
-      return { ready: false };
-    } finally {
-      db.close();
+      return { ready: true, reason: mentionsCoord ? "coordinator_mentioned" : "all_workers_idle", latestId };
     }
+    return { ready: false };
   };
 
   let state = checkReady();
@@ -626,11 +480,13 @@ export async function swarmWait({ swarmId, cwd = process.cwd(), sincePostId = 0,
     state = checkReady();
   }
 
-  const snapshot = readSwarmSnapshot(ctrl.dbPath);
+  const snapshot = readSwarmStoreSnapshot(ctrl.storeDir);
   const recentPosts = snapshot.posts.filter((p) => p.id > Number(sincePostId || 0));
   return {
     swarmId,
     wakeReason: state.ready ? state.reason : "timeout",
+    storeDir: ctrl.storeDir,
+    csvPath: path.join(ctrl.storeDir, "board-summary.csv"),
     webBoardUrl: snapshot.meta.web_url || null,
     members: snapshot.members.map((m) => ({
       name: m.name,
@@ -649,11 +505,13 @@ export async function swarmWait({ swarmId, cwd = process.cwd(), sincePostId = 0,
 
 export function swarmStatus({ swarmId, cwd = process.cwd() }) {
   const ctrl = getOrCreateController(swarmId, cwd);
-  const snapshot = readSwarmSnapshot(ctrl.dbPath);
+  const snapshot = readSwarmStoreSnapshot(ctrl.storeDir);
   return {
     swarmId,
     title: snapshot.meta.title,
     status: snapshot.meta.status,
+    storeDir: ctrl.storeDir,
+    csvPath: path.join(ctrl.storeDir, "board-summary.csv"),
     webBoardUrl: snapshot.meta.web_url || null,
     members: snapshot.members,
     recentPosts: snapshot.posts.slice(-20),
@@ -664,21 +522,18 @@ export function swarmStatus({ swarmId, cwd = process.cwd() }) {
 export function swarmSwitchModel({ swarmId, cwd = process.cwd(), name, model }) {
   const ctrl = getOrCreateController(swarmId, cwd);
   const cleanName = String(name || "").toLowerCase();
-  const db = openSwarmDb(ctrl.dbPath);
-  try {
-    const member = db.prepare("SELECT * FROM members WHERE name = ?").get(cleanName);
-    if (!member) throw new Error(`Member '${cleanName}' does not exist.`);
-    if (member.state === "working") {
-      throw new Error(`Member '${cleanName}' is currently 'working'; wait until it is 'waiting' before switching models.`);
-    }
-    db.prepare("UPDATE members SET model = ?, updated_at = ? WHERE name = ?").run(model, Date.now(), cleanName);
-    insertBoardPost(db, {
-      sender: "coordinator",
-      body: `[model-switch] Switched @${cleanName} to model \`${model}\` (conversation history preserved).`,
-    });
-  } finally {
-    db.close();
+  const member = readMember(ctrl.storeDir, cleanName);
+  if (!member) throw new Error(`Member '${cleanName}' does not exist.`);
+  if (member.state === "working") {
+    throw new Error(
+      `Member '${cleanName}' is currently 'working'; wait until it is 'waiting' before switching models.`
+    );
   }
+  updateMember(ctrl.storeDir, cleanName, () => ({ model }));
+  appendBoardPost(ctrl.storeDir, {
+    sender: "coordinator",
+    body: `[model-switch] Switched @${cleanName} to model \`${model}\` (conversation history preserved).`,
+  });
   ctrl.notifyChange();
   return { swarmId, member: cleanName, newModel: model };
 }
@@ -686,31 +541,27 @@ export function swarmSwitchModel({ swarmId, cwd = process.cwd(), name, model }) 
 export function swarmKillMember({ swarmId, cwd = process.cwd(), name, mergeWorktree = true }) {
   const ctrl = getOrCreateController(swarmId, cwd);
   const cleanName = String(name || "").toLowerCase();
-  let worktreeReport = null;
+  const member = readMember(ctrl.storeDir, cleanName);
+  if (!member) throw new Error(`Member '${cleanName}' does not exist.`);
 
-  const db = openSwarmDb(ctrl.dbPath);
-  try {
-    const member = db.prepare("SELECT * FROM members WHERE name = ?").get(cleanName);
-    if (!member) throw new Error(`Member '${cleanName}' does not exist.`);
-    if (member.worktree_path && member.branch_name) {
-      worktreeReport = mergeWorktree
-        ? landAndRemoveWorktree({
-            repoDir: ctrl.cwd,
-            branchName: member.branch_name,
-            worktreePath: member.worktree_path,
-            commitMessage: `feat(swarm): land work from @${cleanName}`,
-          })
-        : (removeWorktreeOnly({
-            repoDir: ctrl.cwd,
-            branchName: member.branch_name,
-            worktreePath: member.worktree_path,
-          }),
-          { removed: true, merged: false });
-    }
-    db.prepare("UPDATE members SET state = 'killed', updated_at = ? WHERE name = ?").run(Date.now(), cleanName);
-  } finally {
-    db.close();
+  let worktreeReport = null;
+  if (member.worktree_path && member.branch_name) {
+    worktreeReport = mergeWorktree
+      ? landAndRemoveWorktree({
+          repoDir: ctrl.cwd,
+          branchName: member.branch_name,
+          worktreePath: member.worktree_path,
+          commitMessage: `feat(swarm): land work from @${cleanName}`,
+        })
+      : (removeWorktreeOnly({
+          repoDir: ctrl.cwd,
+          branchName: member.branch_name,
+          worktreePath: member.worktree_path,
+        }),
+        { removed: true, merged: false });
   }
+  updateMember(ctrl.storeDir, cleanName, () => ({ state: "killed" }));
+  syncBoardSummaryCsv(ctrl.storeDir);
   ctrl.notifyChange();
   return { swarmId, killed: cleanName, worktreeReport };
 }

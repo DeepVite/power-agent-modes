@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "power-agent-modes",
-  "description": "High-power multi-agent orchestration modes (/boost, /swarm, /teamwork) for Claude Code and Codex.",
+  "description": "Google Antigravity's /swarm, /boost, and /teamwork multi-agent modes packaged as an adaptive dual-mode Agent Plugin (Zero-Dependency Lite file+CSV mode & Node 18+ Pro MCP engine) for Claude Code, Codex, and ZCode.",
   "version": "0.1.0",
   "owner": {
     "name": "DeepVite"
@@ -10,7 +10,7 @@
     {
       "name": "power-agent-modes",
       "source": "./plugins/power-agent-modes",
-      "description": "Multi-agent orchestration modes: /boost adversarial deep-reasoning loops, /swarm SQLite shared-board teams with live Web UI, and /teamwork contract-driven milestone engineering with 4-gate audits.",
+      "description": "Google Antigravity's /swarm, /boost, and /teamwork modes in one adaptive plugin: zero-dependency plain-file + Excel CSV Lite mode anywhere, plus Node 18+ Pro MCP engine with live Web Board, session resume, and 4-gate audits.",
       "author": {
         "name": "DeepVite"
       },

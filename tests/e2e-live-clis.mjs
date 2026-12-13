@@ -190,7 +190,7 @@ async function testLiveBoostCrossCli() {
 }
 
 async function testLiveSwarmSharedBoard() {
-  console.log("\n=== [E2E 3/4] Testing Live /swarm SQLite Shared Board (Claude + Codex Parallel Workers + @verifier + Session Resume) ===");
+  console.log("\n=== [E2E 3/4] Testing Live /swarm File+CSV Shared Board (Claude + Codex Parallel Workers + @verifier + Session Resume) ===");
   const repo = initTempGitRepo("pam-e2e-swarm-");
   try {
     fs.writeFileSync(path.join(repo, "math-mod.mjs"), "// implement clamp(val, min, max)\nexport function clamp() { return 0; }\n");
@@ -250,8 +250,14 @@ async function testLiveSwarmSharedBoard() {
         "You own ONLY `str-mod.mjs` (never touch `math-mod.mjs` or `all.test.mjs`). Implement `toSlug(str)` (trim, lowercase, replace non-alphanumeric runs with single `-`, strip leading/trailing `-`) so `all.test.mjs` toSlug assertions pass, then report `@verifier str-mod ready`.",
     });
 
-    // Wait up to 2 rounds if one worker finishes before the other
-    let waitRes = await swarmWait({ swarmId: init.swarmId, cwd: repo, sincePostId: 0, timeoutSec: 180 });
+    // Wait until parallel workers and @verifier finish their active turns
+    let waitRes = await swarmWait({
+      swarmId: init.swarmId,
+      cwd: repo,
+      sincePostId: 0,
+      timeoutSec: 180,
+      waitForIdle: true,
+    });
     const checkTests = () => {
       try {
         execFileSync("node", ["--test"], { cwd: repo, stdio: "ignore" });
@@ -272,10 +278,20 @@ async function testLiveSwarmSharedBoard() {
         cwd: repo,
         sincePostId: waitRes.totalPosts,
         timeoutSec: 180,
+        waitForIdle: true,
       });
     }
 
     assert(checkTests(), "Swarm workspace `node --test` must pass!");
+
+    // Ensure all workers have settled to 'waiting' before hot-swapping model
+    waitRes = await swarmWait({
+      swarmId: init.swarmId,
+      cwd: repo,
+      sincePostId: waitRes.totalPosts,
+      timeoutSec: 90,
+      waitForIdle: true,
+    });
 
     // Test model hot-swap + preserved session resume on @math-dev!
     swarmSwitchModel({
@@ -300,8 +316,12 @@ async function testLiveSwarmSharedBoard() {
     assert(mathReply && mathReply.body.includes("math-mod"), `Expected resumed @math-dev memory of math-mod.mjs, got: ${JSON.stringify(resumeWait.newPosts)}`);
 
     const boardJson = await (await fetch(new URL(`/api/swarm?id=${init.swarmId}`, init.webBoardUrl))).json();
+    assert(fs.existsSync(init.csvPath), "board-summary.csv must exist on disk");
+    assert(fs.readFileSync(init.csvPath, "utf8").startsWith("\uFEFF"), "board-summary.csv must include UTF-8 BOM");
+    const mdFiles = fs.readdirSync(init.postsDir).filter((f) => f.endsWith(".md"));
+    assert(mdFiles.length === boardJson.posts.length, "Every board post must exist as an individual .md file");
     swarmPost({ swarmId: init.swarmId, cwd: repo, message: "@all SWARM_DONE" });
-    console.log(`   PASS [E2E 3/4]: Swarm completed (${boardJson.posts.length} board posts, ${boardJson.edges.length} graph edges, session resume verified).`);
+    console.log(`   PASS [E2E 3/4]: Swarm completed (${boardJson.posts.length} .md posts, board-summary.csv verified, ${boardJson.edges.length} graph edges, session resume verified).`);
   } finally {
     safeRm(repo);
   }
@@ -367,7 +387,8 @@ async function testLiveTeamworkBenchmarkGates() {
     }
     assert.equal(result.successAudit.verdict, "PASS");
     assert(fs.existsSync(path.join(projectDir, ".teamwork", "PROGRESS.md")));
-    console.log("   PASS [E2E 4/4]: Teamwork passed 2 milestones with rotated Orchestrators + 4 adversarial benchmark gates!");
+    assert(fs.existsSync(path.join(projectDir, ".teamwork", "progress-summary.csv")));
+    console.log("   PASS [E2E 4/4]: Teamwork passed 2 milestones with rotated Orchestrators + 4 adversarial benchmark gates + CSV ledger!");
   } finally {
     safeRm(projectDir);
   }

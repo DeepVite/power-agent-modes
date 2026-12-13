@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { syncTeamworkProgressCsv, writeFileAtomicSync } from "../file-store.mjs";
 import { detectHostDriver, pickVerifierDriver, runWorkerTurn } from "../worker-driver.mjs";
 import {
   enforceFileOwnership,
@@ -55,10 +56,7 @@ function teamworkMetaDir(workspaceDir) {
 }
 
 function writeJsonAtomic(filePath, data) {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
-  const tmp = `${filePath}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), "utf8");
-  fs.renameSync(tmp, filePath);
+  writeFileAtomicSync(filePath, JSON.stringify(data, null, 2));
 }
 
 function normalizeGateOutput(turn) {
@@ -281,12 +279,14 @@ export function teamworkInitContract(params) {
   writeJsonAtomic(path.join(metaDir, "contract.json"), contract);
   writeJsonAtomic(path.join(metaDir, "plan.json"), { milestones });
   writeJsonAtomic(path.join(metaDir, "progress.json"), progress);
-  fs.writeFileSync(path.join(metaDir, "PROGRESS.md"), renderProgressMarkdown(contract, progress), "utf8");
+  writeFileAtomicSync(path.join(metaDir, "PROGRESS.md"), renderProgressMarkdown(contract, progress));
+  syncTeamworkProgressCsv(metaDir, progress);
 
   return {
     workspaceDir,
     contractPath: path.join(metaDir, "contract.json"),
     progressPath: path.join(metaDir, "PROGRESS.md"),
+    csvPath: path.join(metaDir, "progress-summary.csv"),
     integrityMode,
     milestoneCount: milestones.length,
   };
@@ -326,7 +326,8 @@ export async function executeTeamworkSentinel({ workspaceDir }) {
   const saveProgress = () => {
     progress.updatedAt = Date.now();
     writeJsonAtomic(path.join(metaDir, "progress.json"), progress);
-    fs.writeFileSync(path.join(metaDir, "PROGRESS.md"), renderProgressMarkdown(contract, progress), "utf8");
+    writeFileAtomicSync(path.join(metaDir, "PROGRESS.md"), renderProgressMarkdown(contract, progress));
+    syncTeamworkProgressCsv(metaDir, progress);
   };
 
   progress.status = "running";

@@ -4,31 +4,32 @@
 
 > 把 Google Antigravity 支持的 **`/swarm`**、**`/boost`**、**`/teamwork`** 三个多智能体协作模式封装为了通用 **Agent Plugin**，让 **Claude Code**、**Codex**、**ZCode** 等支持 Agent Plugin 的 Coding Harness 都可以安装并调用。
 >
-> **零 `npm install` 外部依赖** —— 直接基于 Node.js `v22.5+` 内置 `node:sqlite` 与本机无头 CLI 构建，装入各家插件市场缓存即插即用。
+> **单包双模自适应 · 彻底零数据库（无需 SQLite）· 零 `npm install` 依赖**：
+> 底层统一采用**人类直读 Markdown 帖子（`posts/0001-xxx.md`）+ Excel 双击直开零乱码的 CSV 汇总账本（`board-summary.csv` / `progress-summary.csv`）**。电脑无 Node.js 时自动走 **Lite 零依赖模式**；装有 **Node `18+`** 时自动解锁 **Pro 引擎加速模式**（实时网页看板、原记忆续聊、跨工具混编与字节级越界回滚）。
 
 ---
 
-## 为什么做这个插件？
-
-主流终端与桌面 Coding Harness（Claude Code、Codex、ZCode 等）自带的子代理大多是「主会话派活 → 等返回 → 子会话销毁」的单层星型调用，缺少 Antigravity 原生内置的三套高阶多智能体编排模式。`power-agent-modes` 通过**「跨端兼容斜杠 Skill + 零依赖本地 SQLite MCP 编排内核」**将这三种拓扑完整移植过来：
+## 三大协作模式
 
 | 模式指令 | 通俗定位 | 专治场景 | 核心机制 |
 | :--- | :--- | :--- | :--- |
-| **`/swarm`** | 拉工作群 + 专职经理（**广**） | 可按文件/模块拆开的并行开发或多线排查 | 主对话当专职经理不写业务码 + **SQLite 共享留言板** + `@mention` 反应式唤醒（**休眠 0 Token**、保留原会话记忆、支持中途热切模型）+ `@verifier` 独立验货 + **本地实时 Web 看板** |
+| **`/swarm`** | 拉工作群 + 专职经理（**广**） | 可按文件/模块拆开的并行开发或多线排查 | 主对话当专职经理不写业务码 + **纯文件共享看板（`posts/*.md` + `board-summary.csv`）** + `@mention` 反应式唤醒 + `@verifier` 独立验货 + **本地实时 Web 看板** |
 | **`/boost`** | 红蓝攻关室（**深**） | 并发竞态、偶发死锁、复杂算法、紧耦合重构、深层根因追踪 | 初版实现 → **全新独立上下文 Challenger** 写边界用例找茬击穿并修复 → 主会话独立 Spot-check |
-| **`/teamwork`** | 签合同的工程部（**巨**） | 多里程碑重构、系统构建、严谨标准库评测 | Phase 1 访谈签合同 → 独立项目工区与**文件独占所有权回滚护栏** → **每过一个里程碑换全新经理会话**防长上下文退化 → **`Critic → Challenger → Auditor → Success Auditor` 四道只读铁闸**（支持 `development / demo / benchmark` 三档诚信模式） |
-
-**跨 Harness 异构混编（可选增强）**：内置统一 `WorkerDriver` 同时封装了无头 CLI 驱动。默认跟随当前宿主运行；若本机同时装有 Claude Code 与 Codex，传 `crossVerify: true` 即可一键开启**「Claude 写 + Codex 审」或「Codex 写 + Claude 审」**的跨模型家族对抗，消除同源思维盲区。
+| **`/teamwork`** | 签合同的工程部（**巨**） | 多里程碑重构、系统构建、严谨标准库评测 | Phase 1 访谈签合同 → 独立项目工区与**文件独占所有权护栏** → **每过一个里程碑换全新经理会话**防长上下文退化 → **`Critic → Challenger → Auditor → Success Auditor` 四道只读铁闸**（支持 `development / demo / benchmark` 三档诚信模式） |
 
 ---
 
-## 支持的 Harness 与环境要求
+## 单包双模自适应（Lite 零依赖 vs Pro 引擎加速）
 
-- **兼容宿主**：**Claude Code**（`>= 2.1`）、**OpenAI Codex**（`>= 0.144`）、**ZCode** 及其他兼容 `.claude-plugin` / `.codex-plugin` / `.zcode-plugin` + MCP 规范的 Agent Harness
-- **运行环境**：
-  - **Node.js `>= 22.5.0`**（推荐 Node 24/25，直接调用内置 `node:sqlite`，无需编译任何 C++ 原生扩展）
-  - **Git `>= 2.30`**
-  - `PATH` 中已安装并完成登录认证的 `claude` 或 `codex` CLI（装其一即可独立工作，双装可开启跨端异构挑战/验收）
+你只需安装同一个 `power-agent-modes` 插件，`SKILL.md` 会在运行时自动检测当前环境并切换档位，**两档共用完全相同的本地纯文件 + CSV 账本格式**：
+
+| 维度 | Lite 零依赖纯文件档（无 Node 自动回退） | Pro 引擎加速档（检测到 `Node >= 18` 自动启用） |
+| :--- | :--- | :--- |
+| **外部环境要求** | **0 外部依赖**（无需 Node.js、无需 Python、无需数据库） | **仅需 `Node >= 18.0`**（零 `npm` 三方包、零 SQLite） |
+| **磁盘存储格式** | `members/*.json` + `posts/0001-*.md` + `board-summary.csv` | **完全相同的纯文件 + Excel 直开 CSV 账本** |
+| **工人记忆与唤醒** | 调用宿主原生一次性子代理，由主对话汇总中转 | 后台监测 `@mention` **0 Token 休眠秒级自动唤醒**，记住 `sessionId` **无损续聊**并支持热切模型 |
+| **可视化看板** | 直接点开文件夹阅读 `.md` 或用 Excel 打开 `.csv` | 额外启动 **本地实时网页看板**（动态消息流、成员状态与 `@mention` 拓扑连线图 + 一键导出 CSV） |
+| **安全铁闸与异构对抗** | 靠审计子代理事后核验 `git status` 与测试输出 | **SHA-256 字节级越界修改 1ms 自动还原** + `benchmark` 静态反作弊扫描 + **Claude × Codex 跨工具异构挑战** |
 
 ---
 
@@ -57,66 +58,61 @@ codex plugin add power-agent-modes@power-agent-modes
 
 ### 3. ZCode 及其他支持 Agent Plugin 的 Harness
 
-- **ZCode**：打开客户端 **Plugins / Discover** 页点击 `+` 添加本仓库 GitHub 地址 `https://github.com/DeepVite/power-agent-modes`（或本地克隆目录），客户端会自动识别 `.zcode-plugin/plugin.json`（及 `.claude-plugin/marketplace.json`）完成安装。
-- **其他兼容 Harness**：直接挂载 `plugins/power-agent-modes/` 目录（内含标准 `skills/` 与 `.mcp.json`）。
+- **ZCode**：在客户端 **Discover / Plugins** 页点击 `+` 添加 `https://github.com/DeepVite/power-agent-modes`（或本地克隆目录），自动识别 `.zcode-plugin/plugin.json` 安装。
+- **其他兼容 Harness**：直接加载 `plugins/power-agent-modes/`（标准扁平一层 `skills/` + `.mcp.json`）。
 
-安装后在输入框敲 `/` 即可看到 `/swarm`、`/boost`、`/teamwork` 三个指令，后台自动挂载 `power-agent-modes` MCP 编排服务（共 12 个编排工具）。
+---
+
+## 纯文件与 CSV 账本目录示例
+
+无需任何数据库软件，运行过程中的每条帖子与里程碑结论均可直接阅读或用 Excel 打开：
+
+```text
+.power-agent-modes/swarms/swarm-xxx/
+├── meta.json                    # 看板标题、状态与实时 Web 看板地址
+├── members/                     # 一人一个独立状态文件（并发写入物理隔离零锁冲突）
+│   ├── coordinator.json
+│   ├── math-dev.json
+│   └── verifier.json
+├── posts/                       # 内核级 wx 排他原子取号，一帖一个可读 Markdown
+│   ├── 0001-coordinator.md
+│   ├── 0002-math-dev.md
+│   └── 0003-verifier.md
+└── board-summary.csv            # UTF-8 BOM 汇总表（Windows Excel 双击直开不乱码、不串列）
+```
 
 ---
 
 ## 使用示例
 
 ```text
-# 1. 多模块并行开发 + 实时网页看板监控（广）
+# 1. 多模块并行开发 + 实时网页看板与 CSV 账本（广）
 /swarm 给 src/routes/users.ts 和 src/routes/orders.ts 分别派独立工人补齐输入校验与单测，配一个 @verifier 跑完整测试套件
 
-# 2. 红蓝深挖偶发并发 Bug（深，可选开启跨 CLI 异构挑战）
-/boost 排查并修复连接池高并发回收时的竞态死锁，补充压力测试并确保 npm test 通过（开启 crossVerify）
+# 2. 红蓝深挖偶发并发 Bug（深，传 crossVerify 可开启 Claude × Codex 异构挑战）
+/boost 排查并修复连接池高并发回收时的竞态死锁，补充压力测试并确保 npm test 通过
 
 # 3. 签合同跑多里程碑项目（巨，支持 benchmark 纯标准库零 Mock 严苛审计）
 /teamwork 用纯标准库实现一个环形缓冲区与吞吐基准套件，采用 benchmark 诚信模式分两个里程碑推进
 ```
 
----
+## 可选环境变量（Pro 档）
 
-## 可选环境变量
-
-所有凭据默认直接继承你本机 CLI 的现有登录态；若需覆盖角色模型或接入兼容网关（如 DeepSeek API），可通过环境变量注入（**切勿硬编码进代码**）：
+默认直接继承本机 `claude` / `codex` 现有登录凭据；如需覆盖模型或接入兼容网关（如 DeepSeek API），可通过环境变量注入：
 
 | 环境变量 | 作用 |
 | :--- | :--- |
-| `PAM_DEFAULT_DRIVER` | 强制指定默认底层工人驱动（`claude` 或 `codex`），不设则自动识别当前宿主 |
-| `PAM_FAST_MODEL` | 覆盖常规 `Worker` / `Explorer` 模型名 |
-| `PAM_HEAVY_MODEL` | 覆盖 `Challenger` / `Verifier` / `Critic` / `Auditor` / `Orchestrator` 模型名 |
-| `DEEPSEEK_API_KEY` | 设置后自动将无头工人路由至 DeepSeek 官方端点（快模型默认 `deepseek-flash`，重模型默认 `deepseek-v4-pro`） |
-
----
-
-## 目录结构
-
-```text
-power-agent-modes/
-├── .claude-plugin/marketplace.json          # Claude Code / ZCode 兼容市场索引
-├── .agents/plugins/marketplace.json         # Codex 一等市场索引
-├── plugins/power-agent-modes/
-│   ├── .claude-plugin/plugin.json           # Claude Code 插件清单
-│   ├── .codex-plugin/plugin.json            # Codex 插件清单（含自定位 MCP 启动器与 UI 元数据）
-│   ├── .zcode-plugin/plugin.json            # ZCode 原生插件清单
-│   ├── .mcp.json                            # MCP 服务声明
-│   ├── skills/{boost,swarm,teamwork}/       # 扁平一层跨端兼容斜杠技能
-│   ├── agents/pam-{critic,challenger,auditor}.md
-│   ├── hooks/{hooks.json,stop-guard.mjs}    # Swarm 活跃工人防提前退出守卫
-│   └── server/                              # 零依赖 Node + node:sqlite 编排内核与实时 Web 看板
-└── tests/                                   # 规范校验、单元自检与双 CLI 真机 E2E 测试
-```
+| `PAM_DEFAULT_DRIVER` | 强制指定默认底层工人驱动（`claude` 或 `codex`），不设则自动跟随当前宿主 |
+| `PAM_FAST_MODEL` / `PAM_HEAVY_MODEL` | 分别覆盖常规 `Worker` 模型与重推理 `Challenger / Verifier / Auditor` 模型 |
+| `DEEPSEEK_API_KEY` | 设置后自动路由至 DeepSeek 官方端点（默认快模型 `deepseek-flash`、重模型 `deepseek-v4-pro`） |
 
 ## 本地校验与测试
 
 ```bash
-# 运行静态规范校验、脱敏检查、MCP 双帧握手与核心状态机单元测试
+# 静态规范校验、零 SQLite 断言、25 并发原子发帖压测、CSV BOM 校验与 MCP 双帧测试（支持 Node 18+）
 node tests/validate-all.mjs
 
-# 运行 Claude + Codex 双 CLI 真机端到端集成测试
+# Claude + Codex 双 CLI 真机端到端集成测试
 node tests/e2e-live-clis.mjs
 ```
 

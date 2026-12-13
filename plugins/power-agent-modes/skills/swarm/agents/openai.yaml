@@ -1,5 +1,5 @@
 interface:
   display_name: "Swarm (共享看板群)"
-  short_description: "Parallel named workers + @verifier coordinating on a live SQLite message board"
+  short_description: "Adaptive Pro/Lite parallel workers + @verifier on a plain-file & CSV board"
   brand_color: "#7C3AED"
   default_prompt: "/swarm Split implementation across modules with one worker per module and a @verifier."

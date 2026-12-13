@@ -1,8 +1,8 @@
 #!/usr/bin/env node
+import path from "node:path";
+import { appendBoardPost } from "./file-store.mjs";
 import { runBoostPipeline } from "./modes/boost.mjs";
 import {
-  insertBoardPost,
-  openSwarmDb,
   swarmAddMember,
   swarmInit,
   swarmKillMember,
@@ -62,7 +62,7 @@ const TOOLS = [
   {
     name: "swarm_init",
     description:
-      "Initialize a /swarm SQLite shared message board and start the live local Web UI dashboard. Your current conversation acts as the Coordinator.",
+      "Initialize a /swarm plain-file + Excel CSV shared message board (posts/*.md + members/*.json + board-summary.csv) and start the live local Web UI dashboard. Your current conversation acts as the Coordinator.",
     inputSchema: {
       type: "object",
       properties: {
@@ -136,6 +136,10 @@ const TOOLS = [
         cwd: { type: "string" },
         sincePostId: { type: "integer", description: "Return posts newer than this post ID." },
         timeoutSec: { type: "integer", description: "Max wait seconds (default 180)." },
+        waitForIdle: {
+          type: "boolean",
+          description: "If true, wait until every worker finishes its active turn and returns to 'waiting'.",
+        },
       },
       required: ["swarmId"],
     },
@@ -310,20 +314,17 @@ function parseCliFlag(argv, flag) {
 async function runCliMode(argv) {
   const sub = argv[0];
   if (sub === "swarm-post") {
-    const dbPath = parseCliFlag(argv, "--db");
+    const storeArg = parseCliFlag(argv, "--store");
+    const legacyDbArg = parseCliFlag(argv, "--db");
+    const storeDir = storeArg || (legacyDbArg ? path.dirname(legacyDbArg) : null);
     const sender = parseCliFlag(argv, "--sender") || "worker";
     const message = parseCliFlag(argv, "--message");
-    if (!dbPath || !message) {
-      console.error("Usage: --cli swarm-post --db <board.db> --sender <name> --message <text>");
+    if (!storeDir || !message) {
+      console.error("Usage: --cli swarm-post --store <swarmDir> --sender <name> --message <text>");
       process.exit(2);
     }
-    const db = openSwarmDb(dbPath);
-    try {
-      const post = insertBoardPost(db, { sender, body: message });
-      console.log(JSON.stringify(post));
-    } finally {
-      db.close();
-    }
+    const post = appendBoardPost(storeDir, { sender, body: message });
+    console.log(JSON.stringify(post));
     return;
   }
 

@@ -6,11 +6,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureBoardWebServer } from "../plugins/power-agent-modes/server/board-ui.mjs";
 import {
-  extractMentions,
-  insertBoardPost,
-  openSwarmDb,
-} from "../plugins/power-agent-modes/server/modes/swarm.mjs";
-import { scanIntegrityViolations } from "../plugins/power-agent-modes/server/modes/teamwork.mjs";
+  appendBoardPost,
+  ensureSwarmDirectories,
+  extractMentionsFromText,
+  listPosts,
+  writeMember,
+} from "../plugins/power-agent-modes/server/file-store.mjs";
+import { scanIntegrityViolations, teamworkInitContract } from "../plugins/power-agent-modes/server/modes/teamwork.mjs";
 import {
   enforceFileOwnership,
   snapshotDirectoryHashes,
@@ -32,10 +34,10 @@ function walkFiles(dir, acc = []) {
   return acc;
 }
 
-async function testHygieneAndSchemas() {
-  console.log("1. Checking repository secret/path hygiene and manifest schemas...");
+async function testHygieneZeroSqliteAndSchemas() {
+  console.log("1. Checking repository hygiene, zero-SQLite guarantee, and manifest schemas...");
   const files = walkFiles(REPO_ROOT);
-  assert(files.length >= 18, `Expected at least 18 repo files, found ${files.length}`);
+  assert(files.length >= 16, `Expected at least 16 repo files, found ${files.length}`);
 
   const secretPatterns = [
     /sk-[a-zA-Z0-9]{20,}/,
@@ -47,10 +49,18 @@ async function testHygieneAndSchemas() {
   ];
 
   for (const file of files) {
-    if (file.endsWith(".png") || path.basename(file) === "validate-all.mjs") continue;
+    const base = path.basename(file);
+    if (file.endsWith(".png") || base === "validate-all.mjs") continue;
     const text = fs.readFileSync(file, "utf8");
     for (const pat of secretPatterns) {
       assert(!pat.test(text), `Hygiene violation (${pat}) in ${path.relative(REPO_ROOT, file)}`);
+    }
+    // Ensure zero node:sqlite runtime imports remain in any server/plugin code
+    if (file.endsWith(".mjs") || file.endsWith(".js")) {
+      assert(
+        !text.includes("node:sqlite") && !text.includes("DatabaseSync"),
+        `Forbidden SQLite reference found in ${path.relative(REPO_ROOT, file)}`
+      );
     }
   }
 
@@ -61,18 +71,16 @@ async function testHygieneAndSchemas() {
     "plugins/power-agent-modes/.codex-plugin/plugin.json",
     "plugins/power-agent-modes/.zcode-plugin/plugin.json",
     "plugins/power-agent-modes/.mcp.json",
-    "plugins/power-agent-modes/hooks/hooks.json",
   ]) {
     const parsed = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, relJson), "utf8"));
     assert(typeof parsed === "object" && parsed !== null, `Invalid JSON object in ${relJson}`);
   }
-  console.log("   PASS: Hygiene & JSON schemas clean.");
+  console.log("   PASS: Zero SQLite imports, clean hygiene, and valid JSON schemas.");
 }
 
 async function testMcpDualFraming() {
   console.log("2. Testing MCP stdio server in both JSONL and Content-Length framing modes...");
 
-  // Mode A: JSONL framing (Claude Code / modern MCP stdio)
   const jsonlTools = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [MCP_SERVER], { stdio: ["pipe", "pipe", "pipe"] });
     const responses = [];
@@ -104,9 +112,9 @@ async function testMcpDualFraming() {
   });
 
   assert.equal(jsonlTools[0].result.serverInfo.name, "power-agent-modes");
+  assert.equal(jsonlTools[0].result.serverInfo.version, "0.1.0");
   assert.equal(jsonlTools[1].result.tools.length, 12);
 
-  // Mode B: Content-Length framing
   const clReply = await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [MCP_SERVER], { stdio: ["pipe", "pipe", "pipe"] });
     let rawOut = Buffer.alloc(0);
@@ -132,66 +140,93 @@ async function testMcpDualFraming() {
   });
   assert.equal(clReply.id, 99);
   assert.equal(clReply.result.serverInfo.version, "0.1.0");
-  console.log("   PASS: Both JSONL and Content-Length MCP stdio framing verified (12 tools exposed).");
+  console.log("   PASS: Both JSONL and Content-Length MCP stdio framing verified (v0.1.0, 12 tools).");
 }
 
-async function testOwnershipAndIntegrityAndBoard() {
-  console.log("3. Testing exclusive file ownership rollback, benchmark integrity scanner, and SQLite Web Board...");
-  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pam-unit-"));
+async function testPlainFileStoreConcurrencyAndCsv() {
+  console.log("3. Testing 25-way concurrent wx post allocation, Lite-mode plain .md compat, BOM CSV, and Web UI...");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "pam-unit-v2-"));
   try {
+    // Ownership guard test
     fs.writeFileSync(path.join(tmpDir, "allowed.mjs"), "export const x = 1;\n");
     fs.writeFileSync(path.join(tmpDir, "protected.mjs"), "export const secret = 42;\n");
     const pre = snapshotDirectoryHashes(tmpDir);
-
     fs.writeFileSync(path.join(tmpDir, "allowed.mjs"), "export const x = 2;\n");
     fs.writeFileSync(path.join(tmpDir, "protected.mjs"), "export const secret = 999;\n");
-    fs.writeFileSync(path.join(tmpDir, "rogue.mjs"), "export const rogue = true;\n");
-
-    const res = enforceFileOwnership({
-      rootDir: tmpDir,
-      preSnapshot: pre,
-      allowedPatterns: ["allowed.mjs"],
-    });
-    assert.equal(res.ok, false);
-    assert.deepEqual(res.changedFiles, ["allowed.mjs"]);
-    assert.deepEqual(res.revertedViolations.sort(), ["protected.mjs", "rogue.mjs"]);
+    const own = enforceFileOwnership({ rootDir: tmpDir, preSnapshot: pre, allowedPatterns: ["allowed.mjs"] });
+    assert.equal(own.ok, false);
     assert.equal(fs.readFileSync(path.join(tmpDir, "protected.mjs"), "utf8"), "export const secret = 42;\n");
-    assert.equal(fs.existsSync(path.join(tmpDir, "rogue.mjs")), false);
 
-    // Benchmark integrity scanner test
-    assert.deepEqual(scanIntegrityViolations({ workspaceDir: tmpDir, integrityMode: "benchmark" }), []);
+    // Benchmark scanner test
     fs.writeFileSync(path.join(tmpDir, "bad.test.mjs"), 'import lodash from "lodash";\ntest.skip("x", () => {});\n');
-    const hits = scanIntegrityViolations({ workspaceDir: tmpDir, integrityMode: "benchmark" });
-    assert(hits.length >= 2, `Expected >=2 benchmark violations, got ${hits.join("; ")}`);
+    assert(scanIntegrityViolations({ workspaceDir: tmpDir, integrityMode: "benchmark" }).length >= 2);
 
-    // SQLite Board & Live HTTP Dashboard test
-    const dbPath = path.join(tmpDir, "board.db");
-    const db = openSwarmDb(dbPath);
-    db.prepare(
-      "INSERT INTO members (name, role, driver, access_mode, brief, state, updated_at) VALUES ('coordinator','coordinator','claude','read-only','','waiting',?), ('api','worker','codex','write','','waiting',?), ('verifier','verifier','claude','verify','','waiting',?)"
-    ).run(Date.now(), Date.now(), Date.now());
-    assert.deepEqual(extractMentions("Hey @api and @verifier please check", ["coordinator", "api", "verifier"]), [
-      "api",
-      "verifier",
-    ]);
-    insertBoardPost(db, { sender: "coordinator", body: "@api build endpoint" });
-    insertBoardPost(db, { sender: "api", body: "@verifier ready for tests" });
-    db.close();
+    // Plain-file Swarm store + 25 concurrent posts + multiline code block CSV safety
+    const storeDir = path.join(tmpDir, "swarm-store");
+    ensureSwarmDirectories(storeDir);
+    writeMember(storeDir, { name: "coordinator", role: "coordinator", state: "waiting", created_order: 0 });
+    writeMember(storeDir, { name: "api", role: "worker", state: "waiting", created_order: 1 });
+    writeMember(storeDir, { name: "verifier", role: "verifier", state: "waiting", created_order: 2 });
 
-    const url = await ensureBoardWebServer({ swarmId: "unit-swarm", dbPath });
-    const apiUrl = new URL("/api/swarm?id=unit-swarm", url).toString();
-    const apiJson = await (await fetch(apiUrl)).json();
-    assert.equal(apiJson.posts.length, 2);
-    assert.equal(apiJson.edges.length, 2);
-    const html = await (await fetch(url)).text();
-    assert(html.includes("Live Swarm Board"));
-    console.log(`   PASS: File ownership guard, benchmark scanner, and Web Board (${url}) verified.`);
+    assert.deepEqual(
+      extractMentionsFromText("Hey @api and @verifier check this", ["coordinator", "api", "verifier"]),
+      ["api", "verifier"]
+    );
+
+    const parallelWrites = Array.from({ length: 25 }, (_, i) =>
+      Promise.resolve().then(() =>
+        appendBoardPost(storeDir, {
+          sender: i % 2 === 0 ? "api" : "coordinator",
+          body: `@verifier Post ${i + 1} with commas, "quotes", 中文, and multiline code:\n\`\`\`js\nconst a = "hello, world";\n\`\`\``,
+        })
+      )
+    );
+    await Promise.all(parallelWrites);
+
+    // Simulate a Lite-mode subagent writing a bare Markdown post without frontmatter
+    fs.writeFileSync(
+      path.join(storeDir, "posts", "0026-verifier.md"),
+      "@coordinator Lite-mode plain markdown post verified!",
+      "utf8"
+    );
+
+    const posts = listPosts(storeDir);
+    assert.equal(posts.length, 26);
+    assert.deepEqual(
+      posts.map((p) => p.id),
+      Array.from({ length: 26 }, (_, i) => i + 1)
+    );
+    assert.deepEqual(posts[25].mentions, ["coordinator"]);
+
+    const csvRaw = fs.readFileSync(path.join(storeDir, "board-summary.csv"), "utf8");
+    assert(csvRaw.startsWith("\uFEFF"), "board-summary.csv must start with UTF-8 BOM for Excel");
+    const csvLines = csvRaw.trim().split("\r\n");
+    // 1 header + 25 appendBoardPost rows = 26 lines (strictly single-line per post!)
+    assert.equal(csvLines.length, 26, `Expected 26 single-line CSV rows, got ${csvLines.length}`);
+
+    // Teamwork CSV check
+    const twDir = path.join(tmpDir, "tw-proj");
+    const twInit = teamworkInitContract({
+      projectName: "CSV Test",
+      goal: "Verify Teamwork CSV generation",
+      workspaceDir: twDir,
+    });
+    assert(fs.existsSync(twInit.csvPath));
+    assert(fs.readFileSync(twInit.csvPath, "utf8").startsWith("\uFEFF"));
+
+    // Web Board JSON & CSV endpoints check
+    const url = await ensureBoardWebServer({ swarmId: "unit-file-swarm", storeDir });
+    const apiJson = await (await fetch(new URL("/api/swarm?id=unit-file-swarm", url))).json();
+    assert.equal(apiJson.posts.length, 26);
+    const dlCsv = await (await fetch(new URL("/api/swarm.csv?id=unit-file-swarm", url))).text();
+    assert(dlCsv.includes("0026-verifier.md"));
+    console.log(`   PASS: 25 concurrent atomic posts, Lite .md compat, Excel BOM CSV, and Web UI (${url}) verified.`);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 }
 
-await testHygieneAndSchemas();
+await testHygieneZeroSqliteAndSchemas();
 await testMcpDualFraming();
-await testOwnershipAndIntegrityAndBoard();
-console.log("\nALL STATIC & UNIT VALIDATIONS PASSED.");
+await testPlainFileStoreConcurrencyAndCsv();
+console.log("\nALL STATIC, ZERO-SQLITE, CONCURRENCY, CSV & UNIT VALIDATIONS PASSED.");

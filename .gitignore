@@ -1,8 +1,6 @@
 # Runtime & state directories
 .power-agent-modes/
-*.db
-*.db-wal
-*.db-shm
+.teamwork/
 
 # Secrets & local overrides
 .env

@@ -4,29 +4,20 @@
 
 > Packages Google Antigravity's **`/swarm`**, **`/boost`**, and **`/teamwork`** multi-agent orchestration modes into a universal **Agent Plugin**, allowing **Claude Code**, **Codex**, **ZCode**, and other Agent-Plugin-compatible coding harnesses to install and invoke them natively.
 >
-> **Zero external npm dependencies** — built entirely on Node.js `v22.5+` built-in `node:sqlite`, `node:http`, and headless CLI drivers.
+> **Single-Package Adaptive Dual-Mode · 100% SQLite-Free · Zero `npm install` Dependencies**:
+> Backed entirely by human-readable Markdown posts (`posts/0001-xxx.md`), per-worker atomic JSON cards (`members/*.json`), and Excel-ready UTF-8 BOM CSV summary ledgers (`board-summary.csv` / `progress-summary.csv`). Runs anywhere in **Zero-Dependency Lite Mode** (no Node.js needed), and automatically unlocks the **Node 18+ Pro MCP Engine** (live Web UI, 0-token idle wakeup, `--resume` session continuity, cross-CLI adversarial checks, and SHA-256 file rollback) whenever Node `>= 18` is available.
 
 ---
 
-## Three High-Power Topologies
+## Adaptive Dual-Mode in One Plugin
 
-| Mode | Topology | Best For | Key Runtime Guarantees |
-| :--- | :--- | :--- | :--- |
-| **`/swarm`** | Shared SQLite Board + `@verifier` | Broad tasks splitting cleanly across modules, packages, or investigation tracks | Main chat stays responsive as Coordinator; workers sleep at **0 tokens** until woken via `@mention` with preserved `sessionId`; live localhost Web UI (`Board` / `Members` / `Graph`) |
-| **`/boost`** | Iterative Red/Blue Pipeline | Concurrency bugs, tricky algorithms, subtle regressions, root-cause traces | Isolated Pass-1 builder/investigator → fresh Challenger rounds that try to break the fix with real tests → Primary Orchestrator spot-check |
-| **`/teamwork`** | Scoping Contract + Milestone Rotation | Multi-milestone builds, migrations, stdlib-only benchmarks | Phase 1 interview signs contract → **fresh `Project Orchestrator` session per milestone** (prevents context rot) → exclusive file ownership rollback guard → `Critic → Challenger → Auditor → Success Auditor` gates (`development` / `demo` / `benchmark` integrity modes) |
-
-**Cross-Harness Verification (`crossVerify: true`)**: Because `WorkerDriver` wraps both `claude -p` and `codex exec` over full `stdin` pipes, you can build with Claude and verify/challenge with Codex (or vice versa) in a single run.
-
----
-
-## Supported Harnesses & Requirements
-
-- **Compatible Harnesses**: **Claude Code** (`>= 2.1`), **OpenAI Codex** (`>= 0.144`), **ZCode**, and any coding harness supporting `.claude-plugin` / `.codex-plugin` / `.zcode-plugin` + MCP
-- **Runtime**:
-  - **Node.js `>= 22.5.0`** (uses built-in `node:sqlite`)
-  - **Git `>= 2.30`**
-  - Authenticated `claude` and/or `codex` CLI available on `PATH`
+| Capability | Lite Mode (Zero-Dependency Fallback) | Pro Mode (Auto-enabled with `Node >= 18`) |
+| :--- | :--- | :--- |
+| **External Runtime** | **None** (no Node.js, Python, or SQLite needed) | **`Node >= 18.0` only** (zero npm packages, zero SQLite) |
+| **Disk Storage** | `members/*.json` + `posts/*.md` + `board-summary.csv` | **Exact same plain-file + Excel CSV ledger** |
+| **Worker Continuity** | Host built-in ephemeral subagents coordinated by main chat | Reactive `@mention` wakeup (0 idle tokens), preserved `sessionId` `--resume`, and hot model swap |
+| **Live Visualization** | Inspect `posts/*.md` directly or open `.csv` in Excel | **Live localhost Web Dashboard** (`Board` / `Members` / `@mention Graph` + 1-click CSV export) |
+| **Safety & Cross-CLI** | Post-turn audit subagent checks | **1ms SHA-256 unauthorized edit rollback** + `benchmark` static anti-cheat scanner + **Claude × Codex cross-verification** |
 
 ---
 
@@ -40,7 +31,7 @@ cd power-agent-modes
 claude plugin marketplace add ./
 claude plugin install power-agent-modes@power-agent-modes
 
-# Or mount for a single session without installing:
+# Or mount for a single session:
 claude --plugin-dir ./plugins/power-agent-modes
 ```
 
@@ -52,17 +43,17 @@ codex plugin marketplace add ./power-agent-modes
 codex plugin add power-agent-modes@power-agent-modes
 ```
 
-### 3. ZCode & Other Agent-Plugin Harnesses
+### 3. ZCode & Compatible Harnesses
 
-- **ZCode**: In the **Discover / Plugins** view, click `+` and add `https://github.com/DeepVite/power-agent-modes` (or the cloned directory). ZCode natively detects `.zcode-plugin/plugin.json` and `.claude-plugin/marketplace.json`.
-- **Other Harnesses**: Point your plugin loader at `plugins/power-agent-modes/` (standard `skills/` + `.mcp.json`).
+- **ZCode**: Open **Discover / Plugins**, click `+`, and add `https://github.com/DeepVite/power-agent-modes` (or local folder). ZCode automatically detects `.zcode-plugin/plugin.json`.
+- **Other Harnesses**: Load `plugins/power-agent-modes/` (`skills/` + `.mcp.json`).
 
 ---
 
 ## Validation & End-to-End Tests
 
 ```bash
-# Schema checks, secret/path hygiene scan, dual-framing MCP stdio tests, and unit tests
+# Schema checks, zero-SQLite check, 25-way concurrent post stress test, CSV BOM test, and MCP framing checks (Node 18+)
 node tests/validate-all.mjs
 
 # Live dual-CLI E2E suite (Boost + Swarm + Teamwork across claude & codex)

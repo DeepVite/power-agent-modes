@@ -1,7 +1,7 @@
 {
   "name": "power-agent-modes",
   "version": "0.1.0",
-  "description": "Multi-agent orchestration modes (/boost adversarial reasoning, /swarm SQLite live message board, /teamwork contract-driven milestone teams) for Claude Code and Codex.",
+  "description": "Google Antigravity's /swarm, /boost, and /teamwork multi-agent modes in one adaptive Agent Plugin (Zero-Dependency Lite file+CSV mode & Node 18+ Pro MCP engine) for Claude Code, Codex, and ZCode.",
   "author": {
     "name": "DeepVite",
     "url": "https://github.com/DeepVite"

@@ -1,6 +1,8 @@
+import fs from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { URL } from "node:url";
-import { readSwarmSnapshot } from "./modes/swarm.mjs";
+import { readSwarmStoreSnapshot, syncBoardSummaryCsv } from "./file-store.mjs";
 
 const REGISTERED_BOARDS = new Map();
 let serverInstance = null;
@@ -35,14 +37,15 @@ function renderHtml(defaultSwarmId) {
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif; background: var(--bg); color: var(--text); }
-  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 14px 22px; background: var(--panel); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; flex-wrap: wrap; gap: 10px; }
   .title-wrap { display: flex; align-items: center; gap: 12px; }
   .live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(16,185,129,.15); color: var(--green); border: 1px solid rgba(16,185,129,.35); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); animation: pulse 1.6s infinite; }
   @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
-  .tabs { display: flex; gap: 8px; }
-  .tab { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .tabs { display: flex; gap: 8px; align-items: center; }
+  .tab, .csv-link { background: transparent; color: var(--muted); border: 1px solid var(--border); padding: 6px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; text-decoration: none; }
   .tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .csv-link:hover { color: var(--text); border-color: var(--accent); }
   main { max-width: 1120px; margin: 18px auto; padding: 0 18px; }
   .toolbar { display: flex; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; align-items: center; }
   input[type="search"] { background: var(--panel); border: 1px solid var(--border); color: var(--text); padding: 7px 12px; border-radius: 8px; min-width: 240px; }
@@ -65,7 +68,7 @@ function renderHtml(defaultSwarmId) {
 <body>
 <header>
   <div class="title-wrap">
-    <span class="live-pill"><span class="dot"></span>LIVE</span>
+    <span class="live-pill"><span class="dot"></span>LIVE · FILE+CSV</span>
     <strong id="swarm-title">Swarm Board</strong>
     <span id="post-count" style="font-size:12px;color:var(--muted)"></span>
   </div>
@@ -73,6 +76,7 @@ function renderHtml(defaultSwarmId) {
     <button class="tab active" data-tab="board">Board</button>
     <button class="tab" data-tab="members">Members</button>
     <button class="tab" data-tab="graph">Graph</button>
+    <a class="csv-link" id="csv-btn" href="#">Export CSV</a>
   </div>
 </header>
 <main>
@@ -96,6 +100,7 @@ function renderHtml(defaultSwarmId) {
 <script>
   const params = new URLSearchParams(location.search);
   const swarmId = params.get("id") || ${JSON.stringify(defaultSwarmId)};
+  document.getElementById("csv-btn").href = "/api/swarm.csv?id=" + encodeURIComponent(swarmId);
   let snapshot = { meta: {}, members: [], posts: [], edges: [] };
   let activeTab = "board";
   let lastCount = 0;
@@ -135,7 +140,7 @@ function renderHtml(defaultSwarmId) {
       <article class="post">
         <div class="post-head">
           <span><span class="sender">@\${esc(p.sender)}</span> → \${(p.mentions||[]).map(m=>'<span class="mention">@'+esc(m)+'</span>').join(" ") || "board"}</span>
-          <span>#\${p.id} · \${new Date(p.createdAt).toLocaleTimeString()}</span>
+          <span>#\${p.id} · \${esc(p.markdownFile || "")} · \${new Date(p.createdAt).toLocaleTimeString()}</span>
         </div>
         <div class="post-body">\${highlightMentions(p.body)}</div>
       </article>
@@ -222,8 +227,8 @@ function renderHtml(defaultSwarmId) {
 </html>`;
 }
 
-export async function ensureBoardWebServer({ swarmId, dbPath }) {
-  REGISTERED_BOARDS.set(swarmId, dbPath);
+export async function ensureBoardWebServer({ swarmId, storeDir }) {
+  REGISTERED_BOARDS.set(swarmId, storeDir);
 
   if (serverInstance && serverPort) {
     return `http://127.0.0.1:${serverPort}/?id=${encodeURIComponent(swarmId)}`;
@@ -233,17 +238,33 @@ export async function ensureBoardWebServer({ swarmId, dbPath }) {
     const url = new URL(req.url || "/", "http://127.0.0.1");
     const fallbackId = [...REGISTERED_BOARDS.keys()].pop() || "";
     const id = url.searchParams.get("id") || fallbackId;
+    const targetDir = REGISTERED_BOARDS.get(id);
 
     if (url.pathname === "/api/swarm") {
-      const targetDb = REGISTERED_BOARDS.get(id);
-      if (!targetDb) {
+      if (!targetDir) {
         res.writeHead(404, { "content-type": "application/json; charset=utf-8" });
         res.end(JSON.stringify({ error: `Unknown swarm '${id}'` }));
         return;
       }
-      const snap = readSwarmSnapshot(targetDb);
+      const snap = readSwarmStoreSnapshot(targetDir);
       res.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
       res.end(JSON.stringify({ ...snap, edges: buildGraphEdges(snap.posts) }));
+      return;
+    }
+
+    if (url.pathname === "/api/swarm.csv") {
+      if (!targetDir) {
+        res.writeHead(404);
+        res.end("Unknown swarm");
+        return;
+      }
+      syncBoardSummaryCsv(targetDir);
+      const csvFile = path.join(targetDir, "board-summary.csv");
+      res.writeHead(200, {
+        "content-type": "text/csv; charset=utf-8",
+        "content-disposition": `attachment; filename="${id}-board-summary.csv"`,
+      });
+      res.end(fs.existsSync(csvFile) ? fs.readFileSync(csvFile) : "");
       return;
     }
 
