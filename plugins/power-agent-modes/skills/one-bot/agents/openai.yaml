@@ -1,0 +1,5 @@
+interface:
+  display_name: "One-Bot (单窗聚焦)"
+  short_description: "Human-Attention-First single-window workflow: 1–2 items per turn + shared session-memory.md ledger"
+  brand_color: "#F59E0B"
+  default_prompt: "/one-bot Initialize session-memory.md and walk me through only 1–2 decisions at a time."

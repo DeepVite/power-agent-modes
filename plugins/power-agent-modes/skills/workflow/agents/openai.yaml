@@ -1,0 +1,5 @@
+interface:
+  display_name: "Workflow (批量流水线)"
+  short_description: "Code-orchestrated parallel fan-out & staged pipelines with strict JSON Schema reports"
+  brand_color: "#10B981"
+  default_prompt: "/workflow Fan out a structured security & quality audit across src/ and aggregate into a CSV report."

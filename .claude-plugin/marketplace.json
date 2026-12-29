@@ -1,8 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "power-agent-modes",
-  "description": "Google Antigravity's /swarm, /boost, and /teamwork multi-agent modes packaged as an adaptive dual-mode Agent Plugin (Zero-Dependency Lite file+CSV mode & Node 18+ Pro MCP engine) for Claude Code, Codex, and ZCode.",
-  "version": "0.1.0",
+  "description": "Seven high-leverage agent modes (/swarm, /boost, /teamwork, /workflow, /learn, /one-bot, and /swarm-it) packaged as a Zero-MCP, Native-Subagent-First Agent Plugin (Zero-Dependency Lite file+CSV mode & Node 18+ CLI toolkit with Swarm 2.0 live Web Board) for Claude Code, Codex, ZCode, and Antigravity.",
+  "version": "0.3.0",
   "owner": {
     "name": "DeepVite"
   },
@@ -10,7 +10,7 @@
     {
       "name": "power-agent-modes",
       "source": "./plugins/power-agent-modes",
-      "description": "Google Antigravity's /swarm, /boost, and /teamwork modes in one adaptive plugin: zero-dependency plain-file + Excel CSV Lite mode anywhere, plus Node 18+ Pro MCP engine with live Web Board, session resume, and 4-gate audits.",
+      "description": "Seven high-leverage modes (/swarm, /boost, /teamwork, /workflow, /learn, /one-bot, and /swarm-it) in one Zero-MCP plugin: built-in native subagents by default, Swarm 2.0 live Web Board (0-Token Sentinel, Narrator Overview, UI Reel, Channels, Matrix/Hive/Orbit views), human-attention-first /one-bot focus + session-memory.md, high-compute heterogeneous /swarm-it sprints, JSON Schema batch fan-out, rule distillation, SHA-256 guards, Excel BOM CSV, and opt-in cross-CLI review.",
       "author": {
         "name": "DeepVite"
       },
@@ -20,8 +20,13 @@
         "boost",
         "swarm",
         "teamwork",
+        "workflow",
+        "learn",
+        "one-bot",
+        "swarm-it",
+        "attention-management",
         "orchestration",
-        "mcp"
+        "native-subagents"
       ]
     }
   ]

@@ -47,12 +47,17 @@ export function captureGitDiff(cwd) {
 /**
  * Create an isolated git worktree for a parallel Swarm or Teamwork worker.
  */
-export function createIsolatedWorktree({ repoDir, namespaceId, workerName }) {
+export function createIsolatedWorktree({ repoDir, namespaceId, swarmId, workerName, memberName }) {
+  const resolvedNs = namespaceId || swarmId;
+  const resolvedWorker = workerName || memberName;
+  if (!resolvedNs || !resolvedWorker) {
+    throw new Error("createIsolatedWorktree requires namespaceId (or swarmId) and workerName (or memberName).");
+  }
   if (!isGitRepository(repoDir) || !hasGitHead(repoDir)) {
     throw new Error(`Cannot create git worktree: '${repoDir}' is not a git repository with at least one commit.`);
   }
-  const safeWorker = workerName.replace(/[^a-zA-Z0-9._-]/g, "-");
-  const safeNs = namespaceId.replace(/[^a-zA-Z0-9._-]/g, "-");
+  const safeWorker = String(resolvedWorker).replace(/[^a-zA-Z0-9._-]/g, "-");
+  const safeNs = String(resolvedNs).replace(/[^a-zA-Z0-9._-]/g, "-");
   const branchName = `pam/${safeNs}/${safeWorker}`;
   const worktreePath = path.join(repoDir, ".power-agent-modes", "worktrees", safeNs, safeWorker);
 
@@ -83,8 +88,17 @@ export function landAndRemoveWorktree({ repoDir, branchName, worktreePath, commi
       }
       const ahead = git(repoDir, ["rev-list", "--count", `HEAD..${branchName}`]);
       if (Number(ahead) > 0) {
-        git(repoDir, ["merge", "--no-ff", "-m", `Merge ${branchName}`, branchName]);
-        report.merged = true;
+        try {
+          git(repoDir, ["merge", "--no-ff", "-m", `Merge ${branchName}`, branchName]);
+          report.merged = true;
+        } catch (mergeErr) {
+          try {
+            git(repoDir, ["merge", "--abort"]);
+          } catch {
+            // ignore if no MERGE_HEAD was written
+          }
+          throw mergeErr;
+        }
       }
       git(repoDir, ["worktree", "remove", "--force", worktreePath]);
       report.removed = true;
@@ -113,7 +127,22 @@ export function removeWorktreeOnly({ repoDir, branchName, worktreePath }) {
   }
 }
 
-const IGNORED_DIRS = new Set([".git", "node_modules", ".power-agent-modes", "__pycache__", ".venv"]);
+const IGNORED_DIRS = new Set([
+  ".git",
+  "node_modules",
+  ".power-agent-modes",
+  ".teamwork",
+  "__pycache__",
+  ".venv",
+  "venv",
+  "dist",
+  "build",
+  ".next",
+  "target",
+  "coverage",
+  ".cache",
+]);
+const MAX_SNAPSHOT_CONTENT_BYTES = 2 * 1024 * 1024;
 
 /**
  * Snapshot all workspace file hashes (works both with and without git) so we can detect
@@ -136,9 +165,14 @@ export function snapshotDirectoryHashes(rootDir) {
         walk(abs);
       } else if (entry.isFile()) {
         try {
+          const stat = fs.statSync(abs);
           const buf = fs.readFileSync(abs);
           const hash = crypto.createHash("sha256").update(buf).digest("hex");
-          map.set(rel, { hash, buf });
+          map.set(rel, {
+            hash,
+            size: stat.size,
+            buf: stat.size <= MAX_SNAPSHOT_CONTENT_BYTES ? buf : null,
+          });
         } catch {
           // ignore unreadable file
         }
@@ -146,6 +180,32 @@ export function snapshotDirectoryHashes(rootDir) {
     }
   }
   walk(rootDir);
+  return map;
+}
+
+export function saveSnapshotToFile(snapshotMap, filePath) {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const files = {};
+  for (const [rel, info] of snapshotMap.entries()) {
+    files[rel] = {
+      hash: info.hash,
+      size: info.size ?? (info.buf ? info.buf.length : 0),
+      base64: info.buf ? info.buf.toString("base64") : null,
+    };
+  }
+  fs.writeFileSync(filePath, JSON.stringify({ createdAt: Date.now(), files }), "utf8");
+}
+
+export function loadSnapshotFromFile(filePath) {
+  const raw = JSON.parse(fs.readFileSync(filePath, "utf8"));
+  const map = new Map();
+  for (const [rel, info] of Object.entries(raw.files || {})) {
+    map.set(rel, {
+      hash: info.hash,
+      size: info.size ?? 0,
+      buf: typeof info.base64 === "string" ? Buffer.from(info.base64, "base64") : null,
+    });
+  }
   return map;
 }
 
@@ -186,7 +246,7 @@ export function enforceFileOwnership({ rootDir, preSnapshot, allowedPatterns = [
         const abs = path.join(rootDir, rel);
         if (!preInfo) {
           fs.rmSync(abs, { force: true });
-        } else {
+        } else if (preInfo.buf) {
           fs.mkdirSync(path.dirname(abs), { recursive: true });
           fs.writeFileSync(abs, preInfo.buf);
         }
@@ -199,9 +259,11 @@ export function enforceFileOwnership({ rootDir, preSnapshot, allowedPatterns = [
       changed.push(rel);
       if (!isAllowed(rel)) {
         violations.push(rel);
-        const abs = path.join(rootDir, rel);
-        fs.mkdirSync(path.dirname(abs), { recursive: true });
-        fs.writeFileSync(abs, preInfo.buf);
+        if (preInfo.buf) {
+          const abs = path.join(rootDir, rel);
+          fs.mkdirSync(path.dirname(abs), { recursive: true });
+          fs.writeFileSync(abs, preInfo.buf);
+        }
       }
     }
   }
@@ -210,6 +272,7 @@ export function enforceFileOwnership({ rootDir, preSnapshot, allowedPatterns = [
     ok: violations.length === 0,
     changedFiles: changed.filter((f) => !violations.includes(f)),
     revertedViolations: violations,
+    postSnapshot,
   };
 }
 
@@ -238,7 +301,18 @@ export async function runVerifyCommand(command, cwd, timeoutMs = 120_000) {
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill("SIGTERM");
+      if (isWin && child.pid) {
+        try {
+          execFileSync("taskkill", ["/F", "/T", "/PID", String(child.pid)], {
+            stdio: "ignore",
+            windowsHide: true,
+          });
+        } catch {
+          child.kill("SIGTERM");
+        }
+      } else {
+        child.kill("SIGTERM");
+      }
     }, timeoutMs);
 
     child.stdout.on("data", (d) => out.push(d));

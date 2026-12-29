@@ -1,12 +1,27 @@
 {
   "name": "power-agent-modes",
-  "version": "0.1.0",
-  "description": "Google Antigravity's /swarm, /boost, and /teamwork modes in one adaptive plugin (Zero-Dependency Lite file+CSV mode & Node 18+ Pro MCP engine).",
+  "version": "0.3.0",
+  "description": "Seven high-leverage agent modes (/swarm, /boost, /teamwork, /workflow, /learn, /one-bot, and /swarm-it) in one Zero-MCP, Native-Subagent-First plugin (Lite file+CSV mode & Node 18+ CLI toolkit with Swarm 2.0 live Web Board).",
   "author": {
     "name": "DeepVite",
     "url": "https://github.com/DeepVite"
   },
+  "homepage": "https://github.com/DeepVite/power-agent-modes",
+  "repository": "https://github.com/DeepVite/power-agent-modes",
   "license": "MIT",
+  "keywords": [
+    "multi-agent",
+    "boost",
+    "swarm",
+    "teamwork",
+    "workflow",
+    "learn",
+    "one-bot",
+    "swarm-it",
+    "attention-management",
+    "orchestration",
+    "native-subagents"
+  ],
   "skills": "./skills",
-  "mcpServers": "./.mcp.json"
+  "agents": "./agents"
 }

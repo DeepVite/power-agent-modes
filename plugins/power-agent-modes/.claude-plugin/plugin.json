@@ -1,7 +1,7 @@
 {
   "name": "power-agent-modes",
-  "version": "0.1.0",
-  "description": "Google Antigravity's /swarm, /boost, and /teamwork multi-agent modes in one adaptive Agent Plugin (Zero-Dependency Lite file+CSV mode & Node 18+ Pro MCP engine) for Claude Code, Codex, and ZCode.",
+  "version": "0.3.0",
+  "description": "Seven high-leverage agent modes (/swarm, /boost, /teamwork, /workflow, /learn, /one-bot, and /swarm-it) in one Zero-MCP, Native-Subagent-First Agent Plugin (Zero-Dependency Lite file+CSV mode & optional Node 18+ CLI toolkit with Swarm 2.0 live Web Board) for Claude Code, Codex, ZCode, and Antigravity.",
   "author": {
     "name": "DeepVite",
     "url": "https://github.com/DeepVite"
@@ -14,7 +14,12 @@
     "boost",
     "swarm",
     "teamwork",
+    "workflow",
+    "learn",
+    "one-bot",
+    "swarm-it",
+    "attention-management",
     "orchestration",
-    "mcp"
+    "native-subagents"
   ]
 }

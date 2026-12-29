@@ -162,8 +162,8 @@ export function resolveModelForRole({ role = "worker", explicitModel, env = proc
 
   if (usingDeepSeek) {
     return isHeavy
-      ? env.PAM_DEEPSEEK_HEAVY_MODEL || "deepseek-v4-pro"
-      : env.PAM_DEEPSEEK_FAST_MODEL || "deepseek-flash";
+      ? env.PAM_DEEPSEEK_HEAVY_MODEL || "deepseek-reasoner"
+      : env.PAM_DEEPSEEK_FAST_MODEL || "deepseek-chat";
   }
   return undefined;
 }
@@ -276,14 +276,15 @@ function quoteCmdArgForWindowsShell(arg) {
  * @param {number} [opts.timeoutMs=300000]
  */
 export async function runWorkerTurn(opts) {
-  const driver = opts.driver || detectHostDriver();
-  const runtime = resolveCliRuntime(driver);
-  if (!runtime) {
+  const driver = opts.driver || (opts.dryRun ? "claude" : detectHostDriver());
+  const detectedRuntime = resolveCliRuntime(driver);
+  if (!detectedRuntime && !opts.dryRun) {
     throw new Error(`CLI executable for driver '${driver}' not found.`);
   }
+  const runtime = detectedRuntime || { command: driver, prefixArgs: [], shell: false };
 
   const cwd = path.resolve(opts.cwd || process.cwd());
-  const accessMode = opts.accessMode || "write";
+  const accessMode = opts.accessMode || (opts.readOnly ? "read-only" : "write");
   const childEnv = buildChildEnv(driver, opts.extraEnv);
   const model = resolveModelForRole({
     role: opts.role || "worker",
@@ -365,7 +366,7 @@ export async function runWorkerTurn(opts) {
 
       if (!opts.sessionId) {
         args.push("-C", cwd);
-        const sandbox = accessMode === "read-only" ? "read-only" : "workspace-write";
+        const sandbox = accessMode === "write" ? "workspace-write" : "read-only";
         args.push("-s", sandbox);
       }
 
@@ -404,6 +405,21 @@ export async function runWorkerTurn(opts) {
     }
 
     const spawnArgs = runtime.shell ? args.map(quoteCmdArgForWindowsShell) : args;
+
+    if (opts.dryRun) {
+      return {
+        ok: true,
+        dryRun: true,
+        driver,
+        accessMode,
+        model: model || "default",
+        sessionId: assignedSessionId,
+        foundOnPath: Boolean(detectedRuntime),
+        command: runtime.command,
+        args: spawnArgs,
+        cwd,
+      };
+    }
 
     const rawResult = await new Promise((resolve, reject) => {
       const child = spawn(runtime.command, spawnArgs, {

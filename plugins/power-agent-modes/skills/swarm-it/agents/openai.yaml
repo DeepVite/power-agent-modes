@@ -1,0 +1,5 @@
+interface:
+  display_name: "Swarm-It (高算力蜂群冲刺)"
+  short_description: "High-compute heterogeneous multi-agent sprint with auto-mounted /one-bot attention protection"
+  brand_color: "#E11D48"
+  default_prompt: "/swarm-it Run a full-speed parallel sprint with heterogeneous model routing, dual-model review, and /one-bot session-memory.md."

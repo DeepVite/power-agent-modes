@@ -1,7 +1,7 @@
 {
   "name": "power-agent-modes",
-  "version": "0.1.0",
-  "description": "Google Antigravity's /swarm, /boost, and /teamwork multi-agent modes in one adaptive Agent Plugin (Zero-Dependency Lite file+CSV mode & Node 18+ Pro MCP engine) for Claude Code, Codex, and ZCode.",
+  "version": "0.3.0",
+  "description": "Seven high-leverage agent modes (/swarm, /boost, /teamwork, /workflow, /learn, /one-bot, and /swarm-it) in one Zero-MCP, Native-Subagent-First Agent Plugin for Claude Code, Codex, ZCode, and Antigravity.",
   "author": {
     "name": "DeepVite",
     "url": "https://github.com/DeepVite"
@@ -14,23 +14,19 @@
     "boost",
     "swarm",
     "teamwork",
+    "workflow",
+    "learn",
+    "one-bot",
+    "swarm-it",
+    "attention-management",
     "orchestration",
-    "mcp"
+    "native-subagents"
   ],
   "skills": "./skills/",
-  "mcpServers": {
-    "power-agent-modes": {
-      "command": "node",
-      "args": [
-        "-e",
-        "const fs=require('node:fs'),p=require('node:path'),os=require('node:os');let root=process.env.PAM_PLUGIN_ROOT;if(!root){const cands=[p.resolve('.','server/mcp-server.mjs'),p.resolve('./plugins/power-agent-modes/server/mcp-server.mjs')];for(const c of cands)if(fs.existsSync(c)){root=p.dirname(p.dirname(c));break;}}if(!root){const ch=p.join(process.env.CODEX_HOME||p.join(os.homedir(),'.codex'),'plugins','cache');if(fs.existsSync(ch)){for(const m of fs.readdirSync(ch)){const pd=p.join(ch,m,'power-agent-modes');if(fs.existsSync(pd)){const vs=fs.readdirSync(pd).sort().reverse();for(const v of vs){const s=p.join(pd,v,'server','mcp-server.mjs');if(fs.existsSync(s)){root=p.join(pd,v);break;}}}if(root)break;}}}if(!root)throw new Error('Cannot locate power-agent-modes server/mcp-server.mjs');import('file:///'+p.join(root,'server','mcp-server.mjs').replace(/\\\\/g,'/'));"
-      ]
-    }
-  },
   "interface": {
     "displayName": "高能智能体模式 (Power Agent Modes)",
-    "shortDescription": "Bring /boost, /swarm, and /teamwork multi-agent modes to Codex & Claude Code.",
-    "longDescription": "Packages Google Antigravity's /swarm, /boost, and /teamwork topologies into one adaptive plugin backed by human-readable Markdown posts and Excel-ready UTF-8 BOM CSV ledgers (zero SQLite). Runs in Zero-Dependency Lite mode using native subagents when Node is absent, or unlocks the Node 18+ Pro MCP engine with live Web UI, session resume, and 4-stage read-only audit gates.",
+    "shortDescription": "Bring /swarm, /boost, /teamwork, /workflow, /learn, /one-bot & /swarm-it to Codex, Claude Code & ZCode.",
+    "longDescription": "Packages /swarm (Swarm 2.0 with Channels, 0-Token Stall Sentinel, Narrator Overview & UI Progress Reel), /boost, /teamwork, /workflow (fan-out/pipeline + JSON Schema aggregation), /learn (rule distillation), /one-bot (human-attention-first single window + session-memory.md), and /swarm-it (high-compute heterogeneous parallel sprint with auto-mounted /one-bot shield) into one Zero-MCP, Native-Subagent-First plugin.",
     "developerName": "DeepVite",
     "category": "Engineering",
     "capabilities": [
@@ -40,9 +36,13 @@
     ],
     "websiteURL": "https://github.com/DeepVite/power-agent-modes",
     "defaultPrompt": [
-      "/boost Fix the race condition and add stress tests",
       "/swarm Parallelize across modules with @verifier",
-      "/teamwork Scope a multi-milestone project contract"
+      "/boost Fix the race condition and add stress tests",
+      "/teamwork Scope a multi-milestone project contract",
+      "/workflow Fan out a structured audit across src/ into CSV",
+      "/learn Distill what we just fixed into AGENTS.md",
+      "/one-bot Maintain session-memory.md and surface 1–2 decisions per turn",
+      "/swarm-it Run a high-compute heterogeneous parallel sprint with /one-bot"
     ],
     "brandColor": "#4F46E5",
     "composerIcon": "./assets/icon.png",
